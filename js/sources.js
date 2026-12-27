@@ -71,25 +71,31 @@ export function synopToObs(s) {
     time: `${s.data_pomiaru}T${String(s.godzina_pomiaru).padStart(2, '0')}:00Z`, // IMGW podaje UTC
     temp: t, hum: rh, dew: dewPoint(t, rh),
     wind10: num(s.predkosc_wiatru), dir10: num(s.kierunek_wiatru),
-    precip: num(s.suma_opadu), pressure: num(s.cisnienie)
+    precipSum: num(s.suma_opadu), // suma narastająca z wielu godzin, nie natężenie – nie wchodzi do oceny
+    pressure: num(s.cisnienie)
   };
 }
 
 const utc = t => t ? t.replace(' ', 'T') + 'Z' : null;
 
+// Opad z 10 minut -> mm/h. Jeden impuls deszczomierza (0,1 mm) to najmniejsza mierzalna ilość: znaczy „pada”,
+// ale nie pozwala określić natężenia, więc liczymy go jako 0,1 mm/h zamiast 0,6.
+export const rainRate = p => p == null ? null : p <= 0.1 ? p : +(p * 6).toFixed(1);
+
 // Każdy parametr telemetrii ma własną datę i część bywa nieaktualna od tygodni (np. poryw_10min).
 // Bierzemy tylko wartości z tej samej chwili co wiatr (temperatura przychodzi z opóźnieniem do ok. godziny).
 export function meteoToObs(s) {
-  const ref = utc(s.wiatr_srednia_predkosc_data || s.wilgotnosc_wzgledna_data);
+  const ref = utc(s.wiatr_srednia_predkosc_data || s.wilgotnosc_wzgledna_data || s.opad_10min_data);
   const val = (k, min) => { const d = utc(s[k + '_data']); return d && ref && Math.abs(new Date(d) - new Date(ref)) <= min * 60000 ? num(s[k]) : null; };
+  const wind10 = val('wiatr_srednia_predkosc', 30), p10 = val('opad_10min', 30);
   const temp = val('temperatura_powietrza', 60), hum = val('wilgotnosc_wzgledna', 30);
   return {
-    source: 'IMGW telemetria', station: s.nazwa_stacji, id: s.kod_stacji,
+    source: wind10 == null ? 'IMGW opad' : 'IMGW telemetria', rainOnly: wind10 == null, station: s.nazwa_stacji, id: s.kod_stacji,
     lat: num(s.lat), lon: num(s.lon),
     time: ref, // IMGW podaje UTC
-    temp, hum, dew: dewPoint(temp, hum), wind10: num(s.wiatr_srednia_predkosc),
+    temp, hum, dew: dewPoint(temp, hum), wind10,
     gust10: val('wiatr_poryw_10min', 30) ?? val('wiatr_predkosc_maksymalna', 30),
-    dir10: val('wiatr_kierunek', 30), precip10min: val('opad_10min', 30)
+    dir10: val('wiatr_kierunek', 30), precip10min: p10, precip: rainRate(p10)
   };
 }
 
@@ -99,11 +105,15 @@ export async function fetchImgwSynop(lat, lon, n = 2) {
   return all.map((r, i) => r.status === 'fulfilled' ? { ...synopToObs(r.value), dist: st[i].dist } : null).filter(Boolean);
 }
 
+// Z telemetrii: n najbliższych stacji z wiatrem i do 2 najbliższych stacji opadowych (≤ 25 km), tylko świeże (≤ 90 min względem `now`).
+export function pickMeteo(list, lat, lon, n = 2, now = Date.now()) {
+  const near = list.map(meteoToObs).filter(o => o.lat != null && o.time && Math.abs(now - new Date(o.time)) < 90 * 60000)
+    .map(o => ({ ...o, dist: haversine(lat, lon, o.lat, o.lon) })).sort((a, b) => a.dist - b.dist);
+  return [...near.filter(o => !o.rainOnly).slice(0, n), ...near.filter(o => o.rainOnly && o.precip10min != null && o.dist <= 25).slice(0, 2)];
+}
+
 export async function fetchImgwMeteo(lat, lon, n = 2) {
-  const all = await getJSON('https://danepubliczne.imgw.pl/api/data/meteo');
-  return all.map(meteoToObs).filter(o => o.lat != null && o.wind10 != null)
-    .map(o => ({ ...o, dist: haversine(lat, lon, o.lat, o.lon) }))
-    .sort((a, b) => a.dist - b.dist).slice(0, n);
+  return pickMeteo(await getJSON('https://danepubliczne.imgw.pl/api/data/meteo'), lat, lon, n);
 }
 
 // ---------- METAR ----------

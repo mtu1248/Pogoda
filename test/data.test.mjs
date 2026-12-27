@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { parsePiotrkow } from '../collector/piotrkow.mjs';
 import { metarTime, metarItem, newestMetars } from '../js/metar.js';
-import { piotrkowToObs, piotrkowNear, meteoToObs, metarToObs, parseMetarCsv } from '../js/sources.js';
+import { piotrkowToObs, piotrkowNear, meteoToObs, metarToObs, parseMetarCsv, pickMeteo, rainRate, synopToObs } from '../js/sources.js';
 import { spreadState, assess } from '../js/assess.js';
 import { cleanThresholds, cleanHubs, mergeHubs, decide } from '../js/sync.js';
 import { DEFAULT_THRESHOLDS as TH, DEFAULT_HUBS, DEFAULT_SETTINGS } from '../js/config.js';
@@ -80,3 +80,12 @@ ok('IMGW telemetria: stare wartości odrzucane', () => {
     wiatr_predkosc_maksymalna: '3.4', wiatr_predkosc_maksymalna_data: d, temperatura_powietrza: '4.9', temperatura_powietrza_data: '2026-12-27 12:40:00', wilgotnosc_wzgledna: '95.3', wilgotnosc_wzgledna_data: d });
   assert.equal(o.gust10, 3.4); assert.equal(o.temp, 4.9); assert(Math.abs(o.dew - 4.2) < .1);
 });
+ok('stacje opadowe: wybór, świeżość i ocena', () => {
+  const d = '2026-12-27 13:50:00', t = Date.parse('2026-12-27T14:10Z');
+  const rain = (n, lat, p, dt = d) => ({ nazwa_stacji: n, lat: String(lat), lon: '19.7', opad_10min: p, opad_10min_data: dt });
+  const wind = { ...rain('SULEJÓW', 51.35, '0'), wiatr_srednia_predkosc: '2', wiatr_srednia_predkosc_data: d };
+  const l = pickMeteo([rain('PLUCICE', 51.41, '0', '2026-12-17 06:40:00'), rain('JAROSTY', 51.45, '0.5'), rain('DALEKO', 51.9, '1'), wind, { nazwa_stacji: 'X', lat: '51.4', lon: '19.7' }], 51.405, 19.703, 2, t);
+  assert.deepEqual(l.map(o => o.station), ['SULEJÓW', 'JAROSTY']); assert.equal(l[1].precip, 3); assert.equal(assess(l[1], TH, 60).level, 2);
+  assert.equal(assess({ ...l[1], precip: rainRate(0.1) }, TH, 60).level, 1); assert.equal(assess({ ...l[1], precip: rainRate(0) }, TH, 60).level, 0);
+});
+ok('IMGW synop: narastająca suma opadu nie jest natężeniem', () => assert.equal(synopToObs({ data_pomiaru: '2026-12-27', godzina_pomiaru: '13', suma_opadu: '0.7' }).precip, undefined));

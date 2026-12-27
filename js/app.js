@@ -22,6 +22,8 @@ const ago = iso => { if (!iso) return ''; const m = Math.round((Date.now() - new
 const f1 = v => v == null || Number.isNaN(v) ? '–' : (+v).toFixed(1);
 const f0 = v => v == null || Number.isNaN(v) ? '–' : Math.round(v);
 const pill = lv => `<span class="pill lv${lv}">${LEVEL_NAME[lv]}</span>`;
+// Stacja opadowa bez opadu nie świadczy o warunkach LOTNYCH – pokazuje tylko, że nie pada.
+const obsPill = (o, lv) => o.rainOnly && !lv ? '<span class="muted">nie pada</span>' : pill(lv);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ---------- mapa ----------
@@ -106,7 +108,7 @@ function buildObs() {
   S.latest = { ...(c || {}), metar: newestMetars(L.metars, c?.metar || []), taf: L.tafs.length ? L.tafs : c?.taf || [] };
   S.obs = [...src.piotrkowNear(S.latest, lat, lon), ...src.nearestMetars(S.latest, lat, lon, 3),
     ...(L.synop.length ? L.synop : nearestFrom((c?.synop || []).map(src.synopToObs), lat, lon, 2)),
-    ...(L.meteo.length ? L.meteo : nearestFrom((c?.meteo || []).map(src.meteoToObs), lat, lon, 2))];
+    ...(L.meteo.length ? L.meteo : src.pickMeteo(c?.meteo || [], lat, lon))];
 }
 
 // Stacja Piotrków nie jest dostępna z przeglądarki (HTTP bez CORS). Gdy odczyt jest stary, aplikacja z kluczem
@@ -255,10 +257,10 @@ function renderNow() {
     const x = assess(obsWithProfile(o, cur), th, alt);
     return `<tr><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}${o.name && o.name !== o.station ? ' ' + esc(o.name) : ''}</td><td>${f0(o.dist)} km</td>
       <td>${o.time ? ago(o.time) : '–'}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew)}<td>${f0(o.hum)}</td>
-      <td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td>
-      <td class="l">${esc((o.wx || []).join(' '))}</td><td>${pill(x.level)}</td></tr>`;
+      <td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.precip10min != null ? f1(o.precip10min) + ' mm' : '–'}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td>
+      <td class="l">${esc((o.wx || []).join(' '))}</td><td>${obsPill(o, x.level)}</td></tr>`;
   }).join('');
-  $('obs').innerHTML = rows ? `<div class="scroll"><table class="tbl"><tr><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>Czas</th><th>T °C</th><th>Td °C</th><th>T–Td</th><th>RH %</th><th>Wiatr</th><th>Poryw</th><th>Widz.</th><th>Zjawiska</th><th>Ocena</th></tr>${rows}</table></div>` : '<p class="muted">Brak pomiarów.</p>';
+  $('obs').innerHTML = rows ? `<div class="scroll"><table class="tbl"><tr><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>Czas</th><th>T °C</th><th>Td °C</th><th>T–Td</th><th>RH %</th><th>Wiatr</th><th>Poryw</th><th>Opad 10 min</th><th>Widz.</th><th>Zjawiska</th><th>Ocena</th></tr>${rows}</table></div>` : '<p class="muted">Brak pomiarów.</p>';
   const metarRaw = S.obs.filter(o => o.raw).map(o => esc(o.raw)).join('<br>');
   const pkNear = haversine(S.loc.lat, S.loc.lon, EPPT.lat, EPPT.lon) <= EPPT.maxKm;
   const pkMissing = pkNear && S.latest && !S.obs.some(o => o.station === EPPT.icao);
@@ -338,7 +340,7 @@ async function runHistory() {
   for (const sn of snaps) {
     const list = [...src.piotrkowNear(sn, lat, lon), ...src.nearestMetars(sn, lat, lon, 2),
       ...nearestFrom((sn.synop || []).map(src.synopToObs), lat, lon, 1),
-      ...nearestFrom((sn.meteo || []).map(src.meteoToObs), lat, lon, 1)];
+      ...src.pickMeteo(sn.meteo || [], lat, lon, 1, Date.parse(sn.t))];
     for (const o of list) {
       if (!o.time || o.dist > (o.source === 'METAR' ? 80 : 50)) continue;
       const lt = warsaw(new Date(o.time));
@@ -349,25 +351,25 @@ async function runHistory() {
     }
   }
   obs.sort((a, b) => a.lt.localeCompare(b.lt) || a.source.localeCompare(b.source));
-  const obsCnt = [0, 0, 0]; obs.forEach(o => obsCnt[o.a.level]++);
+  const obsCnt = [0, 0, 0]; const rated = obs.filter(o => !o.rainOnly || o.a.level); rated.forEach(o => obsCnt[o.a.level]++);
 
   // wniosek
   const n = model ? model.res.length : 0;
   const pNogo = n ? model.cnt[2] / n : 0, pGo = n ? model.cnt[0] / n : 0;
   let concl;
   if (!n) concl = 'Brak danych modelowych dla tego okresu.';
-  else if (pNogo >= .5 || (obs.length && obsCnt[2] / obs.length >= .5)) concl = 'Warunki w przeważającej części NIELOTNE – zgłoszenie „brak warunków” jest uzasadnione.';
+  else if (pNogo >= .5 || (rated.length && obsCnt[2] / rated.length >= .5)) concl = 'Warunki w przeważającej części NIELOTNE – zgłoszenie „brak warunków” jest uzasadnione.';
   else if (pGo === 1 && !obsCnt[2] && !obsCnt[1]) concl = 'Przez cały okres warunki LOTNE – brak podstaw do odwołania lotów z powodu pogody.';
   else concl = 'Warunki zmienne – część godzin pozwalała na lot. Sprawdź tabelę godzinową.';
 
   const why = model ? Object.entries(model.why).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} (${v} h)`).join(', ') : '';
-  S.hist = { from, to, alt, model, obsCnt, obsN: obs.length, concl, why };
+  S.hist = { from, to, alt, model, obsCnt, obsN: rated.length, concl, why };
 
   $('histOut').innerHTML = `
     <div class="card">
       <h3>${esc(S.loc.name)} · ${from.replace('T', ' ')} – ${to.replace('T', ' ')} · do ${alt} m</h3>
       ${model ? `<p>Model (godziny): ${pill(0)} ${model.cnt[0]} &nbsp; ${pill(1)} ${model.cnt[1]} &nbsp; ${pill(2)} ${model.cnt[2]}</p>` : `<p class="c1">Model: ${esc(modelErr)}</p>`}
-      <p>Pomiary (${obs.length}): ${pill(0)} ${obsCnt[0]} &nbsp; ${pill(1)} ${obsCnt[1]} &nbsp; ${pill(2)} ${obsCnt[2]}
+      <p>Pomiary (${rated.length}): ${pill(0)} ${obsCnt[0]} &nbsp; ${pill(1)} ${obsCnt[1]} &nbsp; ${pill(2)} ${obsCnt[2]}
         ${!obs.length ? '<span class="muted small"> – brak archiwum pomiarów z tego okresu</span>' : ''}</p>
       ${why ? `<p>Główne przyczyny: ${esc(why)}</p>` : ''}
       <p><b>${esc(concl)}</b></p>
@@ -375,8 +377,8 @@ async function runHistory() {
     </div>
     ${model ? `<div class="card scroll"><h3>Model godzinowo</h3><table class="tbl"><tr><th>Godz.</th><th>Ocena</th><th>Wiatr 0–${alt} m</th><th>Poryw</th><th>T</th><th>Td</th><th>T–Td</th><th>RH</th><th>Opad</th><th>Widz.</th><th>Przyczyny</th></tr>
       ${model.res.map(h => `<tr class="bg${h.a.level}"><td>${dayLabel(h.time)} ${hh(h.time)}</td><td>${pill(h.a.level)}</td><td>${f1(h.a.wind)}</td><td>${f1(h.a.gust)}</td><td>${f1(h.temp)}</td><td>${f1(h.dew)}</td>${spreadCell(h.temp, h.dew)}<td>${f0(h.hum)}</td><td>${f1(h.precip)}</td><td>${h.vis != null ? fmtVis(h.vis) : '–'}</td><td class="l">${esc(h.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}</td></tr>`).join('')}</table></div>` : ''}
-    ${obs.length ? `<div class="card scroll"><h3>Pomiary z archiwum</h3><table class="tbl"><tr><th>Czas</th><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>T</th><th>Td</th><th>T–Td</th><th>Wiatr</th><th>Poryw</th><th>Widz.</th><th>Ocena</th><th>Przyczyny / METAR</th></tr>
-      ${obs.map(o => `<tr class="bg${o.a.level}"><td>${o.lt.replace('T', ' ')}</td><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}</td><td>${f0(o.dist)}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew)}<td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td><td>${pill(o.a.level)}</td><td class="l small">${esc(o.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}${o.raw ? '<br><span class="mono">' + esc(o.raw) + '</span>' : ''}</td></tr>`).join('')}</table></div>` : ''}`;
+    ${obs.length ? `<div class="card scroll"><h3>Pomiary z archiwum</h3><table class="tbl"><tr><th>Czas</th><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>T</th><th>Td</th><th>T–Td</th><th>Wiatr</th><th>Poryw</th><th>Opad 10 min</th><th>Widz.</th><th>Ocena</th><th>Przyczyny / METAR</th></tr>
+      ${obs.map(o => `<tr class="bg${o.a.level}"><td>${o.lt.replace('T', ' ')}</td><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}</td><td>${f0(o.dist)}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew)}<td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.precip10min != null ? f1(o.precip10min) : '–'}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td><td>${obsPill(o, o.a.level)}</td><td class="l small">${esc(o.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}${o.raw ? '<br><span class="mono">' + esc(o.raw) + '</span>' : ''}</td></tr>`).join('')}</table></div>` : ''}`;
   $('hSave').onclick = () => $('repDlg').showModal();
   $('hCsv').onclick = () => model && store.download(`historia_${from.slice(0, 10)}.csv`, store.toCSV(model.res.map(h => ({
     czas: h.time, ocena: LEVEL_NAME[h.a.level], wiatr_warstwa: f1(h.a.wind), poryw: f1(h.a.gust), wiatr10: h.wind10, wiatr80: h.wind80, wiatr120: h.wind120,
