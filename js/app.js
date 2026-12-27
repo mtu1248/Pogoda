@@ -6,6 +6,7 @@ import { AHEAD, BACK, axis, fitLabels, futureCell, lane, nextWindow, pastCell, w
 import * as src from './sources.js';
 import * as store from './store.js';
 import * as sync from './sync.js';
+import { initNotify } from './notify.js';
 
 const $ = id => document.getElementById(id);
 const TZ = 'Europe/Warsaw';
@@ -140,13 +141,19 @@ async function freshenCollected(manual) {
 }
 
 // Otwarta karta lub aplikacja w Docku potrafi działać dniami na starej wersji: sprawdzamy i przeładowujemy.
+// Zwykłe przeładowanie bez service workera przez ok. 10 min podaje stare pliki z pamięci przeglądarki.
+async function reloadFresh() {
+  const own = performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(location.origin));
+  await Promise.allSettled([...new Set([location.href.split('#')[0], ...own])].map(u => fetch(u, { cache: 'reload' })));
+  location.reload();
+}
 async function checkVersion() {
   try {
     const v = /APP_VERSION = '([^']+)'/.exec(await (await fetch('js/config.js', { cache: 'no-store' })).text())?.[1];
     if (!v || v === APP_VERSION) return;
     $('update').classList.remove('hidden');
     const busy = thDirty || S.hist || collecting || $('repDlg').open || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
-    if (!busy && sessionStorage.getItem('sfp.reload') !== v) { sessionStorage.setItem('sfp.reload', v); location.reload(); }
+    if (!busy && sessionStorage.getItem('sfp.reload') !== v) { sessionStorage.setItem('sfp.reload', v); await reloadFresh(); }
   } catch { /* offline */ }
 }
 
@@ -652,7 +659,7 @@ $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => {
 });
 $('alt').oninput = e => { S.settings.altitude = +e.target.value; renderAll(); };
 $('refreshBtn').onclick = () => load(true);
-$('update').onclick = () => location.reload();
+$('update').onclick = reloadFresh;
 $('hPrevNight').onclick = presetNight;
 $('hYesterday').onclick = presetYesterday;
 $('hGo').onclick = runHistory;
@@ -701,6 +708,7 @@ initMap();
 renderThresholds();
 renderSettings();
 presetNight(); presetReport();
+initNotify(S);
 $('footer').textContent = `Pogoda BSP v${APP_VERSION} · ${IMGW_ATTRIBUTION} · Open-Meteo.com`;
 setLoc(store.getLoc() || S.hubs[0] || { name: 'Łódź', lat: 51.76, lon: 19.46 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

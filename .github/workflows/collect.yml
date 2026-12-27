@@ -25,6 +25,13 @@ jobs:
         with: { node-version: 20 }
       - name: Pobierz dane
         run: OUT_DIR=data node main/collector/collect.mjs
+      - name: Powiadomienia o oknach lotnych
+        continue-on-error: true # błąd powiadomień nie może zatrzymać zbierania danych
+        env:
+          OUT_DIR: data
+          PUSH_KEY: ${{ secrets.PUSH_KEY }}
+          PUSH_TEST: ${{ github.event.client_payload.test }}
+        run: node main/collector/notify.mjs
       - name: Zapisz
         run: |
           cd data
