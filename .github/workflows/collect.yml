@@ -1,0 +1,34 @@
+name: Zbieranie danych pogodowych
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: collect
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - name: Checkout gałęzi data (albo utwórz)
+        run: |
+          git clone --depth 1 --branch data "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data \
+          || (mkdir data && cd data && git init -b data && git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git")
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Pobierz dane
+        run: OUT_DIR=data node main/collector/collect.mjs
+      - name: Zapisz
+        run: |
+          cd data
+          git config user.name "pogoda-bot"
+          git config user.email "pogoda-bot@users.noreply.github.com"
+          git add -A
+          git commit -q -m "dane $(date -u +%FT%TZ)" || exit 0
+          for i in 1 2 3; do git push origin data && exit 0; git pull --rebase origin data; done
+          exit 1
