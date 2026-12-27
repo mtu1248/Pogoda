@@ -4,6 +4,7 @@ import { newestMetars } from './metar.js';
 import * as src from './sources.js';
 import * as store from './store.js';
 import * as sync from './sync.js';
+import { initNotify } from './notify.js';
 
 const $ = id => document.getElementById(id);
 const TZ = 'Europe/Warsaw';
@@ -603,6 +604,7 @@ initMap();
 renderThresholds();
 renderSettings();
 presetNight();
+initNotify(S);
 $('footer').textContent = `Pogoda BSP v${APP_VERSION} · ${IMGW_ATTRIBUTION} · Open-Meteo.com`;
 setLoc(store.getLoc() || S.hubs[0] || { name: 'Łódź', lat: 51.76, lon: 19.46 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

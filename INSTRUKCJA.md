@@ -36,3 +36,10 @@ Klucza nikomu nie wysyłaj. Po roku wygaśnie i trzeba utworzyć nowy.
 2. Załóż konto na https://console.cron-job.org/signup i utwórz zadanie.
 3. Adres: `https://api.github.com/repos/mtu1248/pogoda/actions/workflows/collect.yml/dispatches`, co 15 minut.
 4. Zaawansowane: metoda **POST**, treść `{"ref":"main"}`, nagłówki `Authorization` = `Bearer <klucz>`, `Accept` = `application/vnd.github+json`.
+
+## Powiadomienia o oknie lotnym
+Najpierw na Macu (potrzebny klucz GitHub wklejony w aplikacji):
+1. Aplikacja → **Ustawienia** → **Powiadomienia o oknie lotnym** → **Skonfiguruj powiadomienia** → **Kopiuj klucz**.
+2. Otwórz https://github.com/mtu1248/pogoda/settings/secrets/actions/new, w polu **Name** wpisz `PUSH_KEY`, w polu **Secret** wklej klucz, kliknij **Add secret**.
+3. W aplikacji kliknij **Włącz na tym urządzeniu**, zezwól na powiadomienia, potem **Wyślij próbne**.
+Na iPhonie: otwórz aplikację z ikony na ekranie początkowym → Ustawienia → wklej klucz GitHub pod minimami (jeśli go tam nie ma) → **Włącz na tym urządzeniu** → **Wyślij próbne**.
