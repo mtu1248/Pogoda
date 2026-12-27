@@ -1,0 +1,12 @@
+{
+  "comment": "Punkty to miasta (nie dokładne huby). Telemetria IMGW zbierana w promieniu radiusKm od punktów.",
+  "points": [
+    { "name": "Pajęczno", "lat": 51.14, "lon": 18.99 },
+    { "name": "Poznań", "lat": 52.41, "lon": 16.93 },
+    { "name": "Piotrków Tryb.", "lat": 51.40, "lon": 19.70 }
+  ],
+  "radiusKm": 40,
+  "airports": ["EPWA","EPMO","EPLL","EPPO","EPKS","EPLK","EPPW","EPKT","EPKK","EPWR","EPRA","EPDE","EPBY","EPGD","EPSC","EPZG","EPLB","EPRZ","EPSY","EPMI"],
+  "synopIds": [12330, 12465, 12500, 12469, 12435, 12550, 12345, 12360, 12375, 12424, 12560, 12585, 12385],
+  "piotrkowUrl": "http://78.11.71.211/atc"
+}

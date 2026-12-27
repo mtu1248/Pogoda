@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pogoda BSP">
+<title>Pogoda BSP – REAKTO</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Pogoda BSP</div>
+  <div class="loc" id="locName">–</div>
+  <div class="verdict" id="topVerdict">…</div>
+  <button class="icon" id="refreshBtn" title="Odśwież">⟳</button>
+</header>
+<div class="offline hidden" id="offline">Brak połączenia – pokazuję ostatnie zapisane dane</div>
+<nav class="hubs" id="hubs"></nav>
+<nav class="tabs" id="tabs">
+  <button data-tab="now" class="active">Teraz</button>
+  <button data-tab="fc">Prognoza 72 h</button>
+  <button data-tab="hist">Historia</button>
+  <button data-tab="rep">Raporty</button>
+  <button data-tab="set">Ustawienia</button>
+</nav>
+
+<main>
+  <!-- TERAZ -->
+  <section id="tab-now" class="tab active">
+    <div class="grid">
+      <div class="card mapcard">
+        <div class="search"><input id="search" placeholder="Szukaj miejscowości… lub kliknij na mapie" autocomplete="off"><div id="searchRes" class="searchres"></div></div>
+        <div id="map"></div>
+        <div class="muted small" id="coords"></div>
+      </div>
+      <div class="col">
+        <div class="card" id="nowCard"></div>
+        <div class="card">
+          <h3>Wysokość lotu: <span id="altVal"></span> m</h3>
+          <input type="range" id="alt" min="10" max="120" step="10">
+          <div id="profile"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card"><h3>Najbliższe 12 h</h3><div id="next12" class="strip"></div></div>
+    <div class="card"><h3>Pomiary bieżące</h3><div id="obs"></div><div class="muted small" id="obsNote"></div></div>
+    <div class="card"><h3>TAF</h3><div id="taf" class="mono small"></div></div>
+  </section>
+
+  <!-- PROGNOZA -->
+  <section id="tab-fc" class="tab">
+    <div class="card"><h3>Okna lotne (72 h)</h3><div id="windows"></div><div id="fcStrip" class="strip wide"></div></div>
+    <div class="card scroll"><table class="tbl" id="fcTable"></table></div>
+  </section>
+
+  <!-- HISTORIA -->
+  <section id="tab-hist" class="tab">
+    <div class="card">
+      <h3>Sprawdź warunki w przeszłości</h3>
+      <p class="muted small">Dla bieżącej lokalizacji. Dane modelowe z archiwum Open-Meteo + pomiary METAR/IMGW zebrane przez aplikację (od dnia uruchomienia zbieracza).</p>
+      <div class="form">
+        <label>Od <input type="datetime-local" id="hFrom"></label>
+        <label>Do <input type="datetime-local" id="hTo"></label>
+        <button id="hPrevNight" class="ghost">Ostatnia noc</button>
+        <button id="hYesterday" class="ghost">Wczoraj</button>
+        <button id="hGo" class="primary">Sprawdź</button>
+      </div>
+    </div>
+    <div id="histOut"></div>
+  </section>
+
+  <!-- RAPORTY -->
+  <section id="tab-rep" class="tab">
+    <div class="card">
+      <h3>Weryfikacje raportów pilotów</h3>
+      <div class="form"><button id="repCsv" class="ghost">Eksport CSV</button></div>
+      <div id="repList"></div>
+    </div>
+  </section>
+
+  <!-- USTAWIENIA -->
+  <section id="tab-set" class="tab">
+    <div class="card"><h3>Progi oceny</h3><div id="thForm" class="thgrid"></div>
+      <div class="form"><button id="thSave" class="primary">Zapisz</button><button id="thReset" class="ghost">Przywróć domyślne</button></div></div>
+    <div class="card"><h3>Lokalizacje (huby)</h3><div id="hubList"></div>
+      <div class="form"><button id="hubAdd" class="primary">Dodaj bieżący punkt jako hub</button></div></div>
+    <div class="card"><h3>Ogólne</h3>
+      <div class="thgrid">
+        <label>Model prognozy <select id="model">
+          <option value="best_match">Najlepszy dostępny (auto)</option>
+          <option value="icon_seamless">DWD ICON</option>
+          <option value="ecmwf_ifs025">ECMWF IFS</option>
+          <option value="metno_seamless">MET Norway</option>
+          <option value="gfs_seamless">NOAA GFS</option>
+        </select></label>
+        <label>Repo z danymi (GitHub) <input id="repo"></label>
+        <label>Motyw <select id="theme"><option value="auto">Auto</option><option value="dark">Ciemny</option><option value="light">Jasny</option></select></label>
+      </div>
+      <div class="form"><button id="genSave" class="primary">Zapisz</button></div>
+      <p class="muted small" id="about"></p>
+    </div>
+  </section>
+</main>
+
+<dialog id="repDlg">
+  <form method="dialog" class="form col">
+    <h3>Zapisz weryfikację raportu</h3>
+    <label>Pilot <input id="rPilot" required></label>
+    <label>Co zgłosił pilot <select id="rClaim">
+      <option value="nie latał – brak warunków">nie latał – brak warunków</option>
+      <option value="latał">latał</option>
+      <option value="przerwał lot">przerwał lot</option>
+    </select></label>
+    <label>Uwagi <textarea id="rNote" rows="3"></textarea></label>
+    <div class="form"><button value="cancel" class="ghost">Anuluj</button><button id="rSave" value="ok" class="primary">Zapisz</button></div>
+  </form>
+</dialog>
+
+<footer class="muted small" id="footer"></footer>
+<script src="vendor/leaflet.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

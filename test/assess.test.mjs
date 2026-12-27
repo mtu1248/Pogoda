@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { windAt, maxWindInLayer, assess, summarize, nearest } from '../js/assess.js';
+import { DEFAULT_THRESHOLDS as TH, AIRPORTS } from '../js/config.js';
+const ok = (n, f) => { f(); console.log('ok', n); };
+ok('windAt punkty', () => { assert.equal(windAt(10,3,6,7),3); assert.equal(windAt(80,3,6,7),6); assert.equal(windAt(120,3,6,7),7); });
+ok('windAt monotonicznie', () => { const a=windAt(40,3,6,7); assert(a>3&&a<6); });
+ok('windAt bez 80/120', () => { assert(windAt(120,5,null,null)>5); });
+ok('maxWindInLayer odwrócony profil', () => { assert.equal(maxWindInLayer(120,9,6,5),9); });
+const calm = {temp:12,dew:4,hum:60,precip:0,precipProb:0,code:1,vis:20000,wind10:2,wind80:4,wind120:5,gust10:4,isDay:1};
+ok('spokojnie LOTNE', () => assert.equal(assess(calm,TH,120).level,0));
+ok('wiatr: 120m NIELOTNE, 30m WARUNKOWO, 10m LOTNE', () => {
+  const w={...calm,wind10:5,wind80:11,wind120:13,gust10:7};
+  assert.equal(assess(w,TH,120).level,2); assert.equal(assess(w,TH,30).level,1); assert.equal(assess(w,TH,10).level,0);
+});
+ok('mgła', () => assert.equal(assess({...calm,code:45},TH).level,2));
+ok('oblodzenie spread mały i zimno', () => assert.equal(assess({...calm,temp:1,dew:-1},TH).level,2));
+ok('kondensacja ciepło WARUNKOWO', () => assert.equal(assess({...calm,temp:12,dew:9.5,hum:85},TH).level,1));
+ok('noc informacyjnie', () => assert.equal(assess({...calm,isDay:0},TH).level,0));
+ok('summarize', () => { const s=summarize([calm,{...calm,code:95}],TH,120); assert.deepEqual(s.cnt,[1,0,1]); assert.equal(s.why['burza'],1); });
+ok('nearest', () => assert(['EPLL','EPLK'].includes(nearest(AIRPORTS,51.4,19.7,1)[0].icao)));
