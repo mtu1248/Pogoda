@@ -1,0 +1,25 @@
+{
+  "v": 1,
+  "updated": "2026-12-27T13:18:49.326Z",
+  "thresholds": {
+    "windWarn": 10,
+    "windNogo": 12,
+    "gustWarn": 12,
+    "gustNogo": 14,
+    "precipWarn": 0.1,
+    "precipNogo": 0.5,
+    "precipProbWarn": 90,
+    "tempMinNogo": -10,
+    "tempMinWarn": 0,
+    "tempMaxWarn": 35,
+    "tempMaxNogo": 40,
+    "spreadWarn": 0,
+    "spreadNogo": -1,
+    "icingTemp": 0,
+    "humWarn": 96,
+    "humNogo": 96,
+    "visWarn": 3000,
+    "visNogo": 1000,
+    "nightIsWarn": false
+  }
+}
