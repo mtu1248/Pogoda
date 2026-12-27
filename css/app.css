@@ -144,3 +144,5 @@ footer{padding:12px 16px 24px;text-align:center}
   .tl-win{order:1;flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 8px;padding-bottom:4px}.tl{order:2}.tl-win .muted{flex-basis:100%}
   .tl-ax .x3,.tl-ax .hidm{display:none}
 }
+/* Klucz bez type=password: menedżer haseł Chrome zapisywał go z minimum widzialności jako loginem i wpisywał „1000” w wyszukiwarkę. */
+.secret:not(:placeholder-shown){-webkit-text-security:disc}

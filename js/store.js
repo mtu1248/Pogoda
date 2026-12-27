@@ -9,9 +9,8 @@ const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
 export function getSettings() {
   const s = read(K.settings, {});
-  // Do 2.1.x wysokość 120 m była domyślna i zapisywała się przy każdej zmianie ustawień: jednorazowo przejdź na nową domyślną.
-  if (!s.v && s.altitude === 120) delete s.altitude;
-  return { ...DEFAULT_SETTINGS, ...s, v: 2, thresholds: cleanThresholds(s.thresholds) };
+  // Wysokość z suwaka obowiązuje do zamknięcia aplikacji: przypadkowe przesunięcie nie może na stałe zmieniać ocen i raportów.
+  return { ...DEFAULT_SETTINGS, ...s, v: 2, altitude: DEFAULT_SETTINGS.altitude, thresholds: cleanThresholds(s.thresholds) };
 }
 export const saveSettings = s => write(K.settings, s);
 export const resetSettings = () => localStorage.removeItem(K.settings);
