@@ -59,6 +59,7 @@ const calm = { temp: 12, dew: 4, hum: 60, precip: 0, precipProb: 0, code: 1, vis
 await ok('świeży pomiar w pobliżu obniża tylko bieżącą godzinę', () => {
   const hrs = [0, 1, 2].map(i => ({ ...calm, time: localTime(T0 + i * H).slice(0, 13) + ':00' })), o = { dist: 10, time: new Date(T0).toISOString(), wind10: 9 };
   assert.deepEqual(rateHours(hrs, [o], TH, 60, T0).map(h => h.level), [2, 0, 0]);
+  assert.equal(rateHours([hrs[0], { ...hrs[1], wind10: null }, hrs[2]], [], TH, 60, T0).length, 1);
   assert.equal(rateHours(hrs, [{ ...o, dist: 50 }], TH, 60, T0)[0].level, 0);
   assert.equal(rateHours(hrs, [{ ...o, time: new Date(T0 - 2 * H).toISOString() }], TH, 60, T0)[0].level, 0);
 });

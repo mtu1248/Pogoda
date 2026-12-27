@@ -29,7 +29,9 @@ export function isQuiet(c, now) {
 // Godziny od bieżącej z oceną. Bieżąca = najgorsza z modelu i świeżych pomiarów (≤ 40 km, ≤ 90 min), tak jak werdykt „Teraz”.
 export function rateHours(hours, obs, th, alt, nowMs) {
   const now = hourOf(localTime(nowMs));
-  return hours.filter(h => h.time >= now).map(h => {
+  const list = hours.filter(h => h.time >= now), gap = list.findIndex(h => h.temp == null || h.wind10 == null);
+  // Godzina bez danych modelu to nie LOTNE: traktujemy ją jak koniec prognozy.
+  return (gap < 0 ? list : list.slice(0, gap)).map(h => {
     const a = [assess(h, th, alt)];
     if (h.time === now) for (const o of obs) {
       if (!(o.dist <= 40) || !o.time || Math.abs(nowMs - Date.parse(o.time)) >= 90 * 60000) continue;
