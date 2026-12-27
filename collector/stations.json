@@ -7,6 +7,6 @@
   ],
   "radiusKm": 40,
   "airports": ["EPWA","EPMO","EPLL","EPPO","EPKS","EPLK","EPPW","EPKT","EPKK","EPWR","EPRA","EPDE","EPBY","EPGD","EPSC","EPZG","EPLB","EPRZ","EPSY","EPMI"],
-  "synopIds": [12330, 12465, 12500, 12469, 12435, 12550, 12345, 12360, 12375, 12424, 12560, 12585, 12385],
+  "synopIds": [12330, 12465, 12455, 12469, 12435, 12550, 12345, 12360, 12375, 12424, 12560, 12570, 12488, 12418],
   "piotrkowUrl": "http://78.11.71.211/ATC/PartialTables"
 }

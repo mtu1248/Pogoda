@@ -148,7 +148,7 @@ async function checkVersion() {
 
 function nearestFrom(list, lat, lon, n) {
   return list.map(o => {
-    if (o.lat == null) { const st = SYNOP_BY_ID.get(+o.id); if (st) return { ...o, lat: st.lat, lon: st.lon }; }
+    if (o.lat == null) { const st = SYNOP_BY_ID.get(+o.id); if (src.synopMatches(st, o.station)) return { ...o, lat: st.lat, lon: st.lon }; }
     return o;
   }).filter(o => o.lat != null).map(o => ({ ...o, dist: haversine(lat, lon, o.lat, o.lon) }))
     .sort((a, b) => a.dist - b.dist).slice(0, n);

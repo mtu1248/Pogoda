@@ -64,6 +64,9 @@ export function dewPoint(t, rh) {
 
 const num = v => (v === null || v === undefined || v === '' ? null : Number(v));
 
+// Zabezpieczenie: numer z naszej listy musi wskazywać w API stację o tej samej nazwie.
+export const synopMatches = (st, name) => !!st && !!name && st.name.slice(0, 5).toLowerCase() === String(name).slice(0, 5).toLowerCase();
+
 export function synopToObs(s) {
   const t = num(s.temperatura), rh = num(s.wilgotnosc_wzgledna);
   return {
@@ -102,7 +105,7 @@ export function meteoToObs(s) {
 export async function fetchImgwSynop(lat, lon, n = 2) {
   const st = nearest(IMGW_SYNOP, lat, lon, n);
   const all = await Promise.allSettled(st.map(s => getJSON(`https://danepubliczne.imgw.pl/api/data/synop/id/${s.id}`)));
-  return all.map((r, i) => r.status === 'fulfilled' ? { ...synopToObs(r.value), dist: st[i].dist } : null).filter(Boolean);
+  return all.map((r, i) => r.status === 'fulfilled' && synopMatches(st[i], r.value?.stacja) ? { ...synopToObs(r.value), dist: st[i].dist } : null).filter(Boolean);
 }
 
 // Z telemetrii: n najbliższych stacji z wiatrem i do 2 najbliższych stacji opadowych (≤ 25 km), tylko świeże (≤ 90 min względem `now`).

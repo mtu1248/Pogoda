@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { parsePiotrkow } from '../collector/piotrkow.mjs';
 import { metarTime, metarItem, newestMetars } from '../js/metar.js';
-import { piotrkowToObs, piotrkowNear, meteoToObs, metarToObs, parseMetarCsv, pickMeteo, rainRate, synopToObs } from '../js/sources.js';
+import { piotrkowToObs, piotrkowNear, meteoToObs, metarToObs, parseMetarCsv, pickMeteo, rainRate, synopToObs, synopMatches } from '../js/sources.js';
 import { spreadState, assess } from '../js/assess.js';
 import { cleanThresholds, cleanHubs, mergeHubs, decide } from '../js/sync.js';
-import { DEFAULT_THRESHOLDS as TH, DEFAULT_HUBS, DEFAULT_SETTINGS } from '../js/config.js';
+import { DEFAULT_THRESHOLDS as TH, DEFAULT_HUBS, DEFAULT_SETTINGS, IMGW_SYNOP } from '../js/config.js';
 import { migrateHubs, getSettings } from '../js/store.js';
 const ok = (n, f) => { f(); console.log('ok', n); };
 const now = new Date('2026-12-27T12:19:40Z');
@@ -89,3 +89,8 @@ ok('stacje opadowe: wybór, świeżość i ocena', () => {
   assert.equal(assess({ ...l[1], precip: rainRate(0.1) }, TH, 60).level, 1); assert.equal(assess({ ...l[1], precip: rainRate(0) }, TH, 60).level, 0);
 });
 ok('IMGW synop: narastająca suma opadu nie jest natężeniem', () => assert.equal(synopToObs({ data_pomiaru: '2026-12-27', godzina_pomiaru: '13', suma_opadu: '0.7' }).precip, undefined));
+ok('IMGW synop: numery stacji zgodne z nazwami', () => {
+  const st = id => IMGW_SYNOP.find(s => s.id === id);
+  assert.equal(st(12455).name, 'Wieluń'); assert.equal(st(12500).name, 'Jelenia Góra'); assert.equal(new Set(IMGW_SYNOP.map(s => s.id)).size, IMGW_SYNOP.length);
+  assert(synopMatches(st(12455), 'Wieluń')); assert(!synopMatches(st(12455), 'Jelenia Góra')); assert(!synopMatches(undefined, 'Wieluń'));
+});

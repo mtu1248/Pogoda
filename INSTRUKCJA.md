@@ -30,3 +30,9 @@ Odczyt działa wszędzie sam. Zapis trzeba raz włączyć w każdej przeglądarc
 4. Kliknij **Generate token** i skopiuj klucz (`github_pat_…`).
 5. W aplikacji: **Ustawienia** → pole pod minimami → wklej → **Połącz**.
 Klucza nikomu nie wysyłaj. Po roku wygaśnie i trzeba utworzyć nowy.
+
+## Zbieranie danych przez całą dobę (cron-job.org)
+1. Klucz: https://github.com/settings/personal-access-tokens/new?name=Pogoda-zbieranie&expires_in=366&actions=write → **Only select repositories** → `pogoda` → **Generate token** → skopiuj. To osobny klucz (tylko **Actions**), inny niż w aplikacji.
+2. Załóż konto na https://console.cron-job.org/signup i utwórz zadanie.
+3. Adres: `https://api.github.com/repos/mtu1248/pogoda/actions/workflows/collect.yml/dispatches`, co 15 minut.
+4. Zaawansowane: metoda **POST**, treść `{"ref":"main"}`, nagłówki `Authorization` = `Bearer <klucz>`, `Accept` = `application/vnd.github+json`.

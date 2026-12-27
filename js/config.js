@@ -1,5 +1,5 @@
 // Konfiguracja domyślna. Wszystko, co użytkownik zmienia, ląduje w localStorage (store.js).
-export const APP_VERSION = '2.4.0';
+export const APP_VERSION = '2.4.1';
 
 // Minima. warn = WARUNKOWO, nogo = NIELOTNE.
 export const DEFAULT_THRESHOLDS = {
@@ -46,19 +46,68 @@ export const AIRPORTS = [
 // Stacja lotniska Piotrków (Aviomet MetNet) – odczyt przez zbieracz, pokazywana do maxKm od miejsca lotu.
 export const EPPT = { icao: 'EPPT', name: 'Lotnisko Piotrków', lat: 51.383, lon: 19.688, maxKm: 50 };
 
-// Stacje synoptyczne IMGW (id_stacji z API synop; współrzędne przybliżone – tylko do wyboru najbliższej).
+// Stacje synoptyczne IMGW: numery i nazwy z API synop, współrzędne z telemetrii IMGW (6 południowych przybliżone).
+// Bez stacji wysokogórskich i platformy. Numeru nie wpisywać z pamięci – porównać z API.
 export const IMGW_SYNOP = [
-  [12330,'Poznań',52.417,16.834],[12465,'Łódź',51.722,19.398],[12500,'Wieluń',51.210,18.557],
-  [12469,'Sulejów',51.353,19.865],[12435,'Kalisz',51.781,18.081],[12415,'Legnica',51.193,16.208],
-  [12424,'Wrocław',51.104,16.900],[12520,'Racibórz',50.060,18.191],[12560,'Katowice',50.241,19.033],
-  [12566,'Kraków',50.078,19.785],[12550,'Częstochowa',50.812,19.092],[12375,'Warszawa',52.163,20.961],
-  [12399,'Siedlce',52.181,22.249],[12497,'Lublin',51.217,22.393],[12570,'Tarnów',50.030,20.984],
-  [12580,'Rzeszów',50.111,22.042],[12585,'Kielce',50.811,20.692],[12345,'Koło',52.200,18.661],
-  [12360,'Płock',52.588,19.725],[12250,'Toruń',53.042,18.595],[12240,'Chojnice',53.715,17.533],
-  [12295,'Białystok',53.107,23.162],[12272,'Olsztyn',53.772,20.419],[12155,'Gdańsk',54.383,18.467],
-  [12205,'Szczecin',53.395,14.622],[12300,'Gorzów Wlkp.',52.741,15.277],[12400,'Zielona Góra',51.930,15.530],
-  [12310,'Słubice',52.350,14.600],[12455,'Kłodzko',50.436,16.613],[12530,'Opole',50.627,17.968],
-  [12385,'Kozienice',51.564,21.540]
+  [12295,'Białystok',53.107,23.162],
+  [12600,'Bielsko Biała',49.807,19.001],
+  [12235,'Chojnice',53.715,17.532],
+  [12550,'Częstochowa',50.812,19.092],
+  [12160,'Elbląg',54.223,19.544],
+  [12155,'Gdańsk',54.334,18.934],
+  [12300,'Gorzów',52.741,15.277],
+  [12135,'Hel',54.604,18.812],
+  [12500,'Jelenia Góra',50.9,15.789],
+  [12435,'Kalisz',51.781,18.081],
+  [12560,'Katowice',50.241,19.033],
+  [12185,'Kętrzyn',54.067,21.367],
+  [12570,'Kielce',50.811,20.692],
+  [12520,'Kłodzko',50.437,16.614],
+  [12345,'Koło',52.362,18.706],
+  [12100,'Kołobrzeg',54.158,15.389],
+  [12105,'Koszalin',54.204,16.155],
+  [12488,'Kozienice',51.565,21.544],
+  [12566,'Kraków',50.078,19.795],
+  [12670,'Krosno',49.707,21.769],
+  [12415,'Legnica',51.193,16.208],
+  [12690,'Lesko',49.466,22.342],
+  [12418,'Leszno',51.836,16.535],
+  [12125,'Lębork',54.553,17.757],
+  [12495,'Lublin',51.217,22.393],
+  [12120,'Łeba',54.754,17.535],
+  [12465,'Łódź',51.718,19.387],
+  [12280,'Mikołajki',53.789,21.59],
+  [12270,'Mława',53.104,20.361],
+  [12660,'Nowy Sącz',49.627,20.689],
+  [12272,'Olsztyn',53.769,20.421],
+  [12530,'Opole',50.627,17.969],
+  [12285,'Ostrołęka',53.066,21.534],
+  [12230,'Piła',53.131,16.747],
+  [12360,'Płock',52.588,19.726],
+  [12330,'Poznań',52.417,16.835],
+  [12695,'Przemyśl',49.804,22.772],
+  [12540,'Racibórz',50.061,18.191],
+  [12210,'Resko',53.764,15.393],
+  [12580,'Rzeszów',50.111,22.042],
+  [12585,'Sandomierz',50.697,21.716],
+  [12385,'Siedlce',52.181,22.245],
+  [12310,'Słubice',52.349,14.62],
+  [12469,'Sulejów',51.353,19.866],
+  [12195,'Suwałki',54.131,22.949],
+  [12205,'Szczecin',53.395,14.623],
+  [12215,'Szczecinek',53.718,16.747],
+  [12200,'Świnoujście',53.923,14.242],
+  [12575,'Tarnów',50.026,20.942],
+  [12399,'Terespol',52.079,23.622],
+  [12250,'Toruń',53.042,18.596],
+  [12115,'Ustka',54.588,16.854],
+  [12375,'Warszawa',52.163,20.961],
+  [12455,'Wieluń',51.21,18.557],
+  [12497,'Włodawa',51.553,23.529],
+  [12424,'Wrocław',51.103,16.9],
+  [12625,'Zakopane',49.294,19.96],
+  [12595,'Zamość',50.698,23.206],
+  [12400,'Zielona Góra',51.93,15.525]
 ].map(([id, name, lat, lon]) => ({ id, name, lat, lon }));
 
 export const IMGW_ATTRIBUTION = 'Źródłem pochodzenia danych jest IMGW-PIB';
