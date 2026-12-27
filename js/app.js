@@ -1,7 +1,8 @@
 import { APP_VERSION, AIRPORTS, EPPT, DEFAULT_THRESHOLDS, IMGW_ATTRIBUTION } from './config.js';
 import { assess, spreadState, omToHours, obsWithProfile, windProfile, LEVEL_NAME, WMO_PL, fmtVis, nearest, haversine } from './assess.js';
 import { newestMetars } from './metar.js';
-import { NEAR_KM, addDays, addHours, archiveObs, hourKey, loadArchive, loadModel, nearestFrom, ratePeriod, rates, recentNights, runs, warsaw } from './history.js';
+import { NEAR_KM, addDays, addHours, archiveObs, hourKey, loadArchive, loadModel, nearestFrom, ratePeriod, rates, recentNights, warsaw } from './history.js';
+import { AHEAD, BACK, axis, fitLabels, futureCell, lane, nextWindow, pastCell, window30 } from './timeline.js';
 import * as src from './sources.js';
 import * as store from './store.js';
 import * as sync from './sync.js';
@@ -156,14 +157,14 @@ async function loadHubs() {
     try { S.hubHours[h.id] = { lat: h.lat, lon: h.lon, hours: omToHours(await src.fetchForecast(h.lat, h.lon, S.settings.model)) }; }
     catch { /* zostają poprzednie godziny */ }
   }));
-  rateHubs();
+  rateHubs(); loadPast();
 }
 const isHere = h => S.loc && haversine(h.lat, h.lon, S.loc.lat, S.loc.lon) < .05;
 
 // Ocena lokalizacji z pobranych danych: teraz = gorsze z model + świeże pomiary, dalej sam model.
 function rateHubs() {
   const th = S.settings.thresholds, alt = S.settings.altitude, k = hourKey(warsaw());
-  S.hubLv = {}; S.hubRate = {};
+  S.hubLv = {}; S.hubRate = {}; // `model` = wszystkie pobrane godziny, także minione
   for (const h of S.hubs) {
     const kept = S.hubHours[h.id], all = isHere(h) ? S.hours : kept?.lat === h.lat && kept?.lon === h.lon ? kept.hours : [];
     const hours = all.filter(x => hourKey(x.time) >= k).slice(0, 72).map(x => ({ ...x, a: assess(x, th, alt), level: null }));
@@ -173,7 +174,7 @@ function rateHubs() {
     cur.level = Math.max(cur.a.level, ...fresh.map(x => x.a.level));
     const why = [...cur.a.reasons.map(r => ({ ...r, from: 'model' })), ...fresh.flatMap(x => x.a.reasons.map(r => ({ ...r, from: x.o.name && x.o.source !== 'IMGW synop' ? x.o.name : x.o.station })))]
       .filter(r => r.level > 0).sort((a, b) => b.level - a.level);
-    S.hubLv[h.id] = cur.level; S.hubRate[h.id] = { hours, level: cur.level, why };
+    S.hubLv[h.id] = cur.level; S.hubRate[h.id] = { hours, level: cur.level, why, model: all };
   }
   drawHubs(); renderTable();
 }
@@ -368,19 +369,57 @@ const hourStrip = (hours, mark, tip) => `<div class="hrs" style="--d:${Math.min(
   `<i class="${h.level == null ? '' : 'bg' + h.level}${mark(h) ? ' ms' : ''}" title="${esc(`${dayLabel(h.time)} ${hh(h.time)} ${LEVEL_NAME[h.level] || 'brak danych'}${tip(h)}`)}"><small>${h.time.slice(11, 13)}</small><b>${'LWN'[h.level] ?? '–'}</b></i>`).join('')}</div>`;
 const reasonsText = a => a.reasons.filter(r => r.level > 0).map(r => r.text).join('; ');
 
+const tabOpen = id => $('tab-' + id).classList.contains('active');
+let tl = {}; // godziny narysowane na osi, do podpowiedzi
 function renderTable() {
-  const today = warsaw().slice(0, 10), at = s => (s.slice(0, 10) === today ? '' : dayLabel(s) + ' ') + hh(s);
-  $('allTable').innerHTML = S.hubs.map(h => {
-    const r = S.hubRate[h.id];
-    if (!r) return `<div class="lrow"><div><b>${esc(h.name)}</b><br><span class="muted small">brak danych prognozy</span></div></div>`;
-    const w = runs(r.hours, x => x.level === 0)[0], now = w?.from === r.hours[0].time;
-    const win = !w ? 'brak okna LOTNEGO w 72 h' : w.n === r.hours.length ? 'LOTNE przez całe 72 h' : `${now ? 'LOTNE teraz, do' : `LOTNE od ${at(w.from)} do`} ${at(w.to)} (${w.n} h)`;
-    return `<button class="lrow" data-go="${h.id}"><div><b>${esc(h.name)}</b><br>${pill(r.level)}</div>
-      ${hourStrip(r.hours.slice(0, 24), () => false, x => x.a.level ? ': ' + reasonsText(x.a) : '')}
-      <div class="small"><b>${win}</b>${r.why.length ? `<br>Teraz: ${esc(r.why.slice(0, 2).map(x => `${x.text} [${x.from}]`).join('; '))}` : ''}</div></button>`;
-  }).join('') || '<p class="muted">Dodaj lokalizacje w Ustawieniach.</p>';
+  if (!tabOpen('all')) return; // przeszłość liczymy z całego archiwum, więc tylko na widoku
+  const now = warsaw(), k = hourKey(now) + ':00', from = addHours(k, -BACK), th = S.settings.thresholds, alt = S.settings.altitude;
+  const arch = S.past?.data || { snaps: [], metars: [] };
+  tl = {};
+  for (const h of S.hubs) {
+    const r = S.hubRate[h.id]; if (!r) continue;
+    const past = ratePeriod(r.model, archiveObs(h, arch, r.model, from, k, th, alt), from, k, th, alt).hours.map(pastCell);
+    tl[h.id] = window30(now, [...past, ...r.hours.slice(0, AHEAD).map((x, i) => futureCell(x, i ? null : r.why))]);
+  }
+  const all = Object.values(tl), max = Math.max(th.gustNogo * 1.25, ...all.flat().flatMap(c => [c.gust || 0, c.measured || 0]));
+  $('allTable').innerHTML = !S.hubs.length ? '<p class="muted">Dodaj lokalizacje w Ustawieniach.</p>' :
+    (all[0] ? `<div class="tl-row head"><div></div>${axis(all[0], now, dayLabel)}<div></div></div>` : '') + S.hubs.map(h => {
+      const r = S.hubRate[h.id], name = `<button class="tl-name" data-go="${h.id}">${esc(h.name)} <span class="muted">›</span></button>`;
+      if (!r) return `<div class="tl-row"><div>${name}<span class="muted small">brak danych prognozy</span></div></div>`;
+      const w = nextWindow(r.hours, now);
+      return `<div class="tl-row"><div class="tl-id">${name}${pill(r.level)}</div>
+        <div class="tl" data-tl="${h.id}">${lane(tl[h.id], now, th.gustNogo, max)}</div>
+        <div class="tl-win"><b class="${w.go ? 'c0' : ''}">${w.big}</b><span>${w.sub}</span>${r.why.length ? `<span class="muted">Teraz: ${esc(r.why.slice(0, 2).map(x => `${x.text} [${x.from}]`).join('; '))}</span>` : ''}</div></div>`;
+    }).join('');
+  $('tlNote').textContent = S.past?.data ? (S.past.data.errs.length ? `Nie udało się pobrać: ${S.past.data.errs.join('; ')}.` : '') : 'Pobieram pomiary z ostatnich 12 godzin…';
   $('allTable').querySelectorAll('[data-go]').forEach(b => b.onclick = () => { openTab('now'); setLoc(S.hubs.find(h => h.id === b.dataset.go)); });
+  $('allTable').querySelectorAll('[data-tl]').forEach(e => { e.onpointermove = e.onpointerdown = ev => tlTip(e, ev); e.onpointerleave = ev => { if (ev.pointerType === 'mouse') tlTip(); }; });
+  fitLabels($('allTable'));
 }
+// Pomiary z ostatnich godzin; odświeżane najwyżej co 10 minut.
+async function loadPast() {
+  const key = S.hubs.map(h => [h.id, h.lat, h.lon]).join();
+  if (!tabOpen('all') || !S.hubs.length || (S.past?.key === key && Date.now() - S.past.at < 9.5 * 60000)) return;
+  const mine = S.past = { key, at: Date.now(), data: S.past?.data }, now = warsaw();
+  const data = await loadArchive(S.settings.repo, S.hubs, addHours(hourKey(now) + ':00', -BACK), now);
+  if (S.past === mine) { mine.data = data; renderTable(); }
+}
+// Podpowiedź dla godziny pod kursorem lub palcem; kreska pokazuje tę samą godzinę we wszystkich wierszach.
+function tlTip(el, ev) {
+  const tip = $('tlTip'), cells = el && tl[el.dataset.tl], box = el?.getBoundingClientRect();
+  document.querySelectorAll('.tl-cur').forEach(c => c.classList.toggle('hidden', !cells));
+  tip.classList.toggle('hidden', !cells); if (!cells) return;
+  const i = Math.max(0, Math.min(cells.length - 1, Math.floor((ev.clientX - box.left) / box.width * cells.length))), c = cells[i];
+  document.querySelectorAll('.tl-cur').forEach(x => { x.style.left = `${100 * i / cells.length}%`; x.style.width = `${100 / cells.length}%`; });
+  tip.innerHTML = `<b>${dayLabel(c.time)} ${hh(c.time)}</b> ${c.level == null ? 'brak danych' : pill(c.level)}${c.text.map(t => `<div>${esc(t)}</div>`).join('')}
+    <div>porywy ${f1(c.gust)} m/s${c.measured != null ? `, z pomiarów ${f1(c.measured)} m/s (przeliczone na ${S.settings.altitude} m)` : ''}</div><div class="muted">${esc(c.from)}</div>`;
+  const w = tip.offsetWidth, x = box.left + box.width * (i + .5) / cells.length;
+  tip.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x - w / 2))}px`;
+  tip.style.top = `${box.top - tip.offsetHeight - 6 > 50 ? box.top - tip.offsetHeight - 6 : box.bottom + 6}px`;
+}
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.tl')) tlTip(); });
+window.addEventListener('scroll', () => tlTip(), { passive: true });
+new ResizeObserver(() => fitLabels($('allTable'))).observe($('allTable'));
 
 // ---------- raport okresu dla wszystkich lokalizacji ----------
 function presetReport() {
@@ -604,6 +643,7 @@ $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => {
   $('tabs').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + b.dataset.tab));
   if (b.dataset.tab === 'now') setTimeout(() => map.invalidateSize(), 50);
+  if (b.dataset.tab === 'all') { renderTable(); loadPast(); }
   if (b.dataset.tab === 'rep') { renderReports(); renderNights(); if (!S.rep) runReport(); }
 });
 $('alt').oninput = e => { S.settings.altitude = +e.target.value; store.saveSettings(S.settings); renderAll(); };
