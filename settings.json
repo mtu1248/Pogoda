@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "updated": "2026-12-27T13:34:44.027Z",
+  "updated": "2026-12-27T14:00:55.698Z",
   "thresholds": {
     "windWarn": 10,
     "windNogo": 12,
@@ -14,7 +14,6 @@
     "tempMaxWarn": 35,
     "tempMaxNogo": 40,
     "spreadWarn": 0,
-    "spreadNogo": -1,
     "icingTemp": 0,
     "humWarn": 96,
     "humNogo": 96,
