@@ -85,3 +85,20 @@ footer{padding:12px 16px 24px;text-align:center}
 .spread.alarm{border-color:#7f1d1d;border-radius:12px;font-weight:400;animation:glow 1.2s ease-in-out infinite alternate}
 @keyframes glow{from{box-shadow:0 0 4px #dc2626}to{box-shadow:0 0 22px 5px #ef4444}}
 @media (prefers-reduced-motion:reduce){.spread.alarm{animation:none;box-shadow:0 0 14px 3px #ef4444}}
+
+/* Wiersze lokalizacji: tabela „Wszystkie” i raport nocy */
+.lrow{display:grid;grid-template-columns:230px minmax(0,1fr) 300px;gap:14px;align-items:center;width:100%;padding:12px 4px;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.lrow>div>.pill,.ver{margin-top:6px}
+.hrs{display:grid;grid-template-columns:repeat(var(--d),minmax(0,1fr));gap:3px}
+.hrs i{position:relative;font-style:normal;text-align:center;border-radius:5px;padding:4px 0 5px;line-height:1.15;background:var(--bg)}
+.hrs small{display:block;font-size:11px;opacity:.75}
+.hrs .bg0{background:var(--go-bg)}.hrs .bg1{background:var(--warn-bg)}.hrs .bg2{background:var(--nogo);color:#fff}
+.hrs .ms::after{content:"";position:absolute;left:50%;bottom:-6px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--fg)}
+.hrs{row-gap:8px}
+.ver{display:inline-block;padding:2px 9px;border:1.5px solid var(--muted);border-radius:8px;font-size:13px;font-weight:700}
+.ldet summary{list-style:none}.ldet summary::-webkit-details-marker{display:none}
+.ldet[open]{padding-bottom:12px}
+.nights{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.nights button{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:999px;padding:7px 12px;font:inherit;cursor:pointer}
+.nights .active{background:var(--acc);color:#fff;border-color:var(--acc)}
+@media (max-width:900px){.lrow{grid-template-columns:minmax(0,1fr);gap:8px}.hrs{grid-template-columns:repeat(var(--m),minmax(0,1fr))}}
