@@ -26,6 +26,7 @@
 <nav class="hubs" id="hubs"></nav>
 <nav class="tabs" id="tabs">
   <button data-tab="now" class="active">Teraz</button>
+  <button data-tab="all">Wszystkie</button>
   <button data-tab="fc">Prognoza 72 h</button>
   <button data-tab="hist">Historia</button>
   <button data-tab="rep">Raporty</button>
@@ -55,6 +56,12 @@
     <div class="card"><h3>TAF</h3><div id="taf" class="mono small"></div></div>
   </section>
 
+  <!-- WSZYSTKIE LOKALIZACJE -->
+  <section id="tab-all" class="tab">
+    <div class="card"><h3>Wszystkie lokalizacje: teraz i najbliższe 24 h</h3><div id="allTable"></div>
+      <p class="muted small">L = LOTNE, W = WARUNKOWO, N = NIELOTNE. Bieżąca godzina: model i świeże pomiary, dalsze: model. Kliknij lokalizację, aby zobaczyć szczegóły.</p></div>
+  </section>
+
   <!-- PROGNOZA -->
   <section id="tab-fc" class="tab">
     <div class="card"><h3>Okna lotne (72 h)</h3><div id="windows"></div><div id="fcStrip" class="strip wide"></div></div>
@@ -80,7 +87,18 @@
   <!-- RAPORTY -->
   <section id="tab-rep" class="tab">
     <div class="card">
-      <h3>Weryfikacje raportów pilotów</h3>
+      <h3>Czy odwołanie lotów było uzasadnione?</h3>
+      <p class="muted small">Wybierz noc, z której na którą nie latano. Godziny możesz zmienić poniżej, przyciski je zapamiętają.</p>
+      <div class="nights" id="nights"></div>
+      <div class="form">
+        <label>Od <input type="datetime-local" id="nFrom"></label>
+        <label>Do <input type="datetime-local" id="nTo"></label>
+        <button id="nGo" class="primary">Pokaż</button>
+      </div>
+      <div id="repOut"></div>
+    </div>
+    <div class="card">
+      <h3>Zapisane weryfikacje pilotów</h3>
       <div class="form"><button id="repCsv" class="ghost">Eksport CSV</button></div>
       <div id="repList"></div>
     </div>

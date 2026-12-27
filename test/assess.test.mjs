@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { windAt, maxWindInLayer, assess, summarize, nearest } from '../js/assess.js';
+import { windAt, maxWindInLayer, assess, nearest } from '../js/assess.js';
 import { DEFAULT_THRESHOLDS as TH, AIRPORTS } from '../js/config.js';
 const ok = (n, f) => { f(); console.log('ok', n); };
 ok('windAt punkty', () => { assert.equal(windAt(10,3,6,7),3); assert.equal(windAt(80,3,6,7),6); assert.equal(windAt(120,3,6,7),7); });
@@ -18,5 +18,4 @@ ok('sama kondensacja powyżej 0 tylko WARUNKOWO', () => { for (const [t,d] of [[
 ok('mróz bez kondensacji nie jest oblodzeniem', () => assert(!assess({...calm,temp:-1,dew:-8},TH).reasons.some(r=>r.param==='oblodzenie')));
 ok('kondensacja ciepło WARUNKOWO', () => assert.equal(assess({...calm,temp:12,dew:9.5,hum:85},TH).level,1));
 ok('noc informacyjnie', () => assert.equal(assess({...calm,isDay:0},TH).level,0));
-ok('summarize', () => { const s=summarize([calm,{...calm,code:95}],TH,120); assert.deepEqual(s.cnt,[1,0,1]); assert.equal(s.why['burza'],1); });
 ok('nearest', () => assert(['EPLL','EPLK'].includes(nearest(AIRPORTS,51.4,19.7,1)[0].icao)));
