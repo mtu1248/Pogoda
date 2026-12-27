@@ -60,7 +60,7 @@ button.danger{background:none;border:1px solid var(--nogo);color:var(--nogo);bor
 .tbl{border-collapse:collapse;width:100%;font-size:13px}
 .tbl th,.tbl td{padding:5px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 .tbl th:first-child,.tbl td:first-child{text-align:left}
-.tbl td.l{text-align:left;white-space:normal}
+.tbl td.l,.tbl th.l{text-align:left;white-space:normal}
 .tbl tr.day td{background:var(--bg);font-weight:700;text-align:left}
 .scroll{overflow-x:auto}
 .muted{color:var(--muted)}.small{font-size:12px}.mono{font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap}
