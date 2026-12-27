@@ -58,8 +58,11 @@
 
   <!-- WSZYSTKIE LOKALIZACJE -->
   <section id="tab-all" class="tab">
-    <div class="card"><h3>Wszystkie lokalizacje: teraz i najbliższe 24 h</h3><div id="allTable"></div>
-      <p class="muted small">L = LOTNE, W = WARUNKOWO, N = NIELOTNE. Bieżąca godzina: model i świeże pomiary, dalsze: model. Kliknij lokalizację, aby zobaczyć szczegóły.</p></div>
+    <div class="card"><div class="tl-top"><h3>Wszystkie lokalizacje</h3>
+        <div class="tl-key"><span><i class="s0"></i>LOTNE</span><span><i class="s1"></i>WARUNKOWO</span><span><i class="s2"></i>NIELOTNE</span><span><i class="kl"></i>porywy</span><span><i class="kd"></i>porywy z pomiarów</span><span><i class="km"></i>minimum porywów</span></div></div>
+      <div id="allTable"></div>
+      <p class="muted small">Na lewo od kreski „teraz” ostatnie 12 godzin (model i pomiary), na prawo prognoza na 18 godzin. Ciemniejsze tło to noc. Wskaż godzinę, aby zobaczyć szczegóły. <span id="tlNote"></span></p></div>
+    <div id="tlTip" class="hidden" role="status"></div>
   </section>
 
   <!-- PROGNOZA -->
