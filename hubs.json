@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "hubs": [
+    {
+      "id": "warta",
+      "name": "Cementownia Warta (Pajęczno)",
+      "lat": 51.1105,
+      "lon": 18.8625
+    },
+    {
+      "id": "debina",
+      "name": "Aquanet Dębina (Poznań)",
+      "lat": 52.372,
+      "lon": 16.93
+    },
+    {
+      "id": "piotrkow",
+      "name": "Piotrków Trybunalski",
+      "lat": 51.405,
+      "lon": 19.703
+    },
+    {
+      "id": "h1798378421000",
+      "name": "Aquanet Krajkowo",
+      "lat": 52.2133,
+      "lon": 16.93507,
+      "u": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "id": "h1798378476660",
+      "name": "Aquanet Mosina",
+      "lat": 52.21995,
+      "lon": 16.90045,
+      "u": "2026-12-01T00:00:00.000Z"
+    }
+  ]
+}
