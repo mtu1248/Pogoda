@@ -102,3 +102,45 @@ footer{padding:12px 16px 24px;text-align:center}
 .nights button{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:999px;padding:7px 12px;font:inherit;cursor:pointer}
 .nights .active{background:var(--acc);color:#fff;border-color:var(--acc)}
 @media (max-width:900px){.lrow{grid-template-columns:minmax(0,1fr);gap:8px}.hrs{grid-template-columns:repeat(var(--m),minmax(0,1fr))}}
+
+/* Oś czasu wszystkich lokalizacji */
+:root{--s0:#15803d;--s1:#f59e0b;--s2:#dc2626;--night:rgba(15,23,42,.07);--wind:#2563eb}
+:root[data-theme=dark]{--night:rgba(0,0,0,.32);--wind:#60a5fa}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--night:rgba(0,0,0,.32);--wind:#60a5fa}}
+.tl-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 20px}
+.tl-key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted)}
+.tl-key span{display:flex;align-items:center;gap:5px}.tl-key i{width:14px;height:10px;border-radius:3px}
+.tl-key .kl{height:2px;background:var(--wind)}.tl-key .kd{width:7px;height:7px;border-radius:50%;background:var(--fg)}.tl-key .km{height:0;border-top:1px dashed var(--nogo);border-radius:0}
+.tl-row{display:grid;grid-template-columns:210px minmax(0,1fr) 250px;gap:0 18px;align-items:center;border-top:1px solid var(--line)}
+.tl-row.head{border:0}
+.tl-name{display:block;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:4px 0;cursor:pointer}
+.tl-name:hover{color:var(--acc)}
+.tl-ax{position:relative;height:30px;font-size:12px;color:var(--muted)}
+.tl-ax span{position:absolute;bottom:5px;transform:translateX(-50%);white-space:nowrap}
+.tl-ax .mid{color:var(--fg);font-weight:700}.tl-ax .hid{display:none}
+.tl-now{position:absolute;bottom:2px;transform:translateX(-50%);background:var(--fg);color:var(--card);border-radius:999px;padding:2px 9px;font-size:12px}
+.tl{position:relative;padding:10px 0 12px;touch-action:pan-y;cursor:crosshair}
+.tl-bg i{position:absolute;top:0;bottom:0;background:var(--night)}
+.tl-g{position:relative;height:46px}
+.tl-g svg{position:absolute;inset:0;width:100%;height:100%}
+.tl-g polygon{fill:var(--wind);opacity:.16}.tl-g polyline{fill:none;stroke:var(--wind);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.tl-g u{position:absolute;left:0;right:0;border-top:1px dashed var(--nogo);opacity:.75}
+.tl-g em{position:absolute;width:7px;height:7px;margin:-3.5px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--card)}
+.tl-s{position:relative;height:24px;margin-top:4px}
+.tl-s span{position:absolute;top:0;bottom:0;border-radius:6px;overflow:hidden;border:solid var(--card);border-width:0 1px;font-size:12px;line-height:24px;text-align:center;white-space:nowrap}
+.tl-s b{display:inline-block}.tl-s i{font-style:normal;font-weight:600}
+.tl-s .short i,.tl-s .none b{display:none}
+.s0{background:var(--s0);color:#fff}.s2{background:var(--s2);color:#fff}.sx{background:var(--line);color:var(--muted)}
+.s1{background:repeating-linear-gradient(135deg,#f59e0b 0 6px,#fbbf24 6px 12px);color:#1c1917}
+.tl-s .past{filter:saturate(.55) brightness(.9)}
+.tl-line{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--fg);pointer-events:none}
+.tl-cur{position:absolute;top:0;bottom:0;background:var(--fg);opacity:.12;pointer-events:none}
+.tl-win{display:flex;flex-direction:column;gap:2px;font-size:13px}.tl-win b{font-size:17px}
+#tlTip{position:fixed;z-index:1100;max-width:280px;padding:8px 11px;border-radius:10px;background:var(--card);border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:13px;line-height:1.5;pointer-events:none}
+@media (max-width:900px){
+  .tl-row{grid-template-columns:minmax(0,1fr);padding:10px 0 4px}.tl-row.head{position:sticky;top:calc(47px + env(safe-area-inset-top));z-index:5;background:var(--card);padding:0}
+  .tl-row.head>div:empty{display:none}
+  .tl-id{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .tl-win{order:1;flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 8px;padding-bottom:4px}.tl{order:2}.tl-win .muted{flex-basis:100%}
+  .tl-ax .x3,.tl-ax .hidm{display:none}
+}
