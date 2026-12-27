@@ -6,7 +6,9 @@ import * as sync from './sync.js';
 
 const $ = id => document.getElementById(id);
 const TZ = 'Europe/Warsaw';
-const S = { settings: store.getSettings(), hubs: store.getHubs(), loc: null, hours: [], daily: null, latest: null, obs: [], hubLv: {}, hist: null };
+const S = { settings: store.getSettings(), hubsAll: store.getHubs(), hubs: [], loc: null, hours: [], daily: null, latest: null, obs: [], hubLv: {}, hist: null };
+const setHubs = all => { S.hubsAll = all; S.hubs = all.filter(h => !h.del); };
+setHubs(S.hubsAll);
 
 // ---------- czas ----------
 const fmtParts = new Intl.DateTimeFormat('sv-SE', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -38,7 +40,7 @@ function drawHubs() {
     const lv = S.hubLv[h.id];
     const col = lv == null ? '#64748b' : ['#16a34a', '#d97706', '#dc2626'][lv];
     L.circleMarker([h.lat, h.lon], { radius: 9, color: '#fff', weight: 2, fillColor: col, fillOpacity: 1 })
-      .bindTooltip(h.name).on('click', () => setLoc(h)).addTo(hubLayer);
+      .bindTooltip(esc(h.name)).on('click', () => setLoc(h)).addTo(hubLayer);
   }
   $('hubs').innerHTML = S.hubs.map(h => {
     const lv = S.hubLv[h.id];
@@ -68,7 +70,7 @@ async function load() {
     src.fetchCollectedLatest(S.settings.repo),
     src.fetchImgwSynop(lat, lon, 2),
     src.fetchImgwMeteo(lat, lon, 2),
-    syncThresholds()
+    syncAll()
   ]);
   const errs = [];
   if (fc.status === 'fulfilled') {
@@ -359,21 +361,23 @@ const TH_LABELS = {
   windWarn: 'Wiatr – WARUNKOWO od [m/s]', windNogo: 'Wiatr – NIELOTNE od [m/s]', gustWarn: 'Porywy – WARUNKOWO od [m/s]', gustNogo: 'Porywy – NIELOTNE od [m/s]',
   precipWarn: 'Opad – WARUNKOWO od [mm/h]', precipNogo: 'Opad – NIELOTNE od [mm/h]', precipProbWarn: 'Prawdop. opadu – WARUNKOWO od [%]',
   tempMinNogo: 'Temp. min – NIELOTNE ≤ [°C]', tempMinWarn: 'Temp. min – WARUNKOWO ≤ [°C]', tempMaxWarn: 'Temp. max – WARUNKOWO ≥ [°C]', tempMaxNogo: 'Temp. max – NIELOTNE ≥ [°C]',
-  spreadWarn: 'T–Td – WARUNKOWO ≤ [°C]', spreadNogo: 'T–Td – NIELOTNE ≤ [°C]', icingTemp: 'Oblodzenie: temp. poniżej [°C]',
+  spreadWarn: 'T–Td – kondensacja (WARUNKOWO) ≤ [°C]', icingTemp: 'Kondensacja – NIELOTNE przy temp. ≤ [°C] (oblodzenie)',
   humWarn: 'Wilgotność – WARUNKOWO od [%]', humNogo: 'Wilgotność – NIELOTNE od [%]', visWarn: 'Widzialność – WARUNKOWO < [m]', visNogo: 'Widzialność – NIELOTNE < [m]',
   nightIsWarn: 'Noc = WARUNKOWO'
 };
-// ---------- wspólne progi (settings.json na gałęzi data) ----------
+// ---------- wspólne minima i lokalizacje (settings.json, hubs.json na gałęzi data) ----------
 let thDirty = false, syncBusy = null;
 const syncMsg = (text, cls = 'muted') => { $('thStatus').textContent = text; $('thStatus').className = 'small ' + cls; };
 const when = iso => new Date(iso).toLocaleString('pl-PL', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 // Jedno wykonanie naraz: kolejne wywołania czekają na poprzednie, żeby starszy zapis nie nadpisał nowszego.
-function syncThresholds() { return syncBusy = (syncBusy || Promise.resolve()).then(doSync); }
+const queue = fn => syncBusy = (syncBusy || Promise.resolve()).then(fn);
+const syncThresholds = () => queue(doSync), syncHubs = () => queue(doSyncHubs);
+const syncAll = () => Promise.all([syncThresholds(), syncHubs()]);
 async function doSync() {
   const repo = S.settings.repo, token = store.getToken(), start = store.getSync();
   try {
-    const { data } = await sync.pull(repo, token);
+    const { data } = await sync.pull(repo, token, sync.MINIMA);
     const now = store.getSync();
     const what = sync.decide(data, { ...now, hasToken: !!token });
     if (what === 'adopt') {
@@ -382,18 +386,18 @@ async function doSync() {
       if (!thDirty) renderThresholds();
       if (S.hours.length) { renderAll(); loadHubs(); }
     } else if (what === 'push') {
-      await sync.push(repo, token, S.settings.thresholds, now.updated);
+      await sync.push(repo, token, sync.MINIMA, () => ({ updated: now.updated, thresholds: S.settings.thresholds }));
       if (store.getSync().updated === now.updated) store.saveSync({ ...now, pending: false });
     }
     const s = store.getSync();
     if (s.pending) syncMsg('Zapisane tylko w tej przeglądarce. Aby zapisywać dla wszystkich komputerów, połącz GitHub poniżej.', 'c1');
-    else if (s.updated) syncMsg(`Progi wspólne dla wszystkich urządzeń, ostatnia zmiana ${when(s.updated)}.`, 'c0');
-    else syncMsg('Nikt jeszcze nie zapisał wspólnych progów.');
+    else if (s.updated) syncMsg(`Minima wspólne dla wszystkich urządzeń, ostatnia zmiana ${when(s.updated)}.`, 'c0');
+    else syncMsg('Nikt jeszcze nie zapisał wspólnych minimów.');
     return true;
   } catch (e) {
     S.syncErr = e;
     if (start.pending) syncMsg(`Zapisane w tej przeglądarce, ale nie wysłane: ${e.message}. Spróbuję ponownie przy odświeżeniu.`, 'c2');
-    else syncMsg(`Nie udało się sprawdzić wspólnych progów: ${e.message}.`, 'c1');
+    else syncMsg(`Nie udało się sprawdzić wspólnych minimów: ${e.message}.`, 'c1');
     return false;
   }
 }
@@ -403,6 +407,36 @@ function saveThresholds(t) {
   syncMsg('Zapisuję…'); renderAll(); loadHubs();
   return syncThresholds();
 }
+async function doSyncHubs() {
+  const repo = S.settings.repo, token = store.getToken();
+  const msg = (t, c = 'muted') => { $('hubStatus').textContent = t; $('hubStatus').className = 'small ' + c; };
+  const unsent = all => all.some(h => h.u);                       // są zmiany poza listą startową
+  const adopt = all => {
+    if (sync.sameHubs(all, S.hubsAll)) return;
+    setHubs(all); store.saveHubs(all); drawHubs(); loadHubs();
+    if (!$('hubList').contains(document.activeElement)) renderHubList();
+  };
+  try {
+    const { data } = await sync.pull(repo, token, sync.HUBS);
+    adopt(sync.mergeHubs(data, S.hubsAll));
+    let shared = data ? sync.sameHubs(data, S.hubsAll) : !unsent(S.hubsAll);
+    if (!shared && token) { adopt(sync.mergeHubs(await sync.push(repo, token, sync.HUBS, r => sync.mergeHubs(r, S.hubsAll)), S.hubsAll)); shared = true; }
+    if (shared) msg('Lokalizacje wspólne dla wszystkich urządzeń.', 'c0');
+    else msg('Zmiany lokalizacji są tylko w tej przeglądarce. Aby trafiły na wszystkie, wklej klucz GitHub powyżej, pod minimami.', 'c1');
+    return true;
+  } catch (e) {
+    S.syncErr = e; msg(`Lokalizacje zapisane w tej przeglądarce, ale nie zsynchronizowane: ${e.message}. Spróbuję ponownie przy odświeżeniu.`, 'c1');
+    return false;
+  }
+}
+// Zapis jednej zmiany (dodanie, edycja, usunięcie) i od razu wysłanie do wspólnej listy.
+function changeHub(h) {
+  const x = { ...h, u: new Date().toISOString() };
+  setHubs(S.hubsAll.some(o => o.id === x.id) ? S.hubsAll.map(o => o.id === x.id ? x : o) : [...S.hubsAll, x]);
+  store.saveHubs(S.hubsAll); drawHubs(); renderHubList(); loadHubs();
+  return syncHubs();
+}
+const coord = (v, max) => { const n = Number(String(v).trim().replace(',', '.')); return String(v).trim() !== '' && Number.isFinite(n) && Math.abs(n) <= max ? n : null; };
 function renderToken() {
   const on = !!store.getToken();
   $('ghOff').classList.toggle('hidden', on); $('ghOn').classList.toggle('hidden', !on);
@@ -415,23 +449,29 @@ function renderThresholds() {
     : `<label>${TH_LABELS[k]}<input type="number" step="any" data-th="${k}" value="${t[k]}"></label>`).join('');
   thDirty = false;
 }
+function renderHubList() {
+  $('hubList').innerHTML = S.hubs.map((h, i) => `<div class="form"><input data-hn="${i}" value="${esc(h.name)}" style="flex:1">
+    <input data-hlat="${i}" value="${h.lat}" size="8"><input data-hlon="${i}" value="${h.lon}" size="8">
+    <button class="ghost" data-hsave="${i}">Zapisz</button><button class="danger" data-hdel="${i}">Usuń</button></div>`).join('');
+  const list = S.hubs; // lista z chwili rysowania: przyciski dotyczą właściwych wpisów także po synchronizacji w tle
+  const val = (k, i) => $('hubList').querySelector(`[data-${k}="${i}"]`).value;
+  $('hubList').querySelectorAll('[data-hsave]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.hsave, name = val('hn', i).trim(), lat = coord(val('hlat', i), 90), lon = coord(val('hlon', i), 180);
+    if (!name || lat == null || lon == null) { $('hubStatus').textContent = 'Nie zapisano. Podaj nazwę i poprawne współrzędne.'; $('hubStatus').className = 'small c2'; return; }
+    changeHub({ id: list[i].id, name, lat, lon });
+  });
+  $('hubList').querySelectorAll('[data-hdel]').forEach(b => b.onclick = () => {
+    const h = list[+b.dataset.hdel];
+    if (confirm(`Usunąć lokalizację „${h.name}”? Zniknie na wszystkich urządzeniach.`)) changeHub({ id: h.id, del: true });
+  });
+}
+
 function renderSettings() {
   renderToken();
   $('model').value = S.settings.model || 'best_match';
   $('repo').value = S.settings.repo;
   $('theme').value = store.getTheme();
-  $('hubList').innerHTML = S.hubs.map((h, i) => `<div class="form"><input data-hn="${i}" value="${esc(h.name)}" style="flex:1">
-    <input data-hlat="${i}" value="${h.lat}" size="8"><input data-hlon="${i}" value="${h.lon}" size="8">
-    <button class="ghost" data-hsave="${i}">Zapisz</button><button class="danger" data-hdel="${i}">Usuń</button></div>`).join('');
-  $('hubList').querySelectorAll('[data-hsave]').forEach(b => b.onclick = () => {
-    const i = +b.dataset.hsave;
-    S.hubs[i] = { ...S.hubs[i], name: document.querySelector(`[data-hn="${i}"]`).value, lat: +document.querySelector(`[data-hlat="${i}"]`).value, lon: +document.querySelector(`[data-hlon="${i}"]`).value };
-    store.saveHubs(S.hubs); drawHubs(); renderSettings();
-  });
-  $('hubList').querySelectorAll('[data-hdel]').forEach(b => b.onclick = () => {
-    if (!confirm('Usunąć hub?')) return;
-    S.hubs.splice(+b.dataset.hdel, 1); store.saveHubs(S.hubs); drawHubs(); renderSettings();
-  });
+  renderHubList();
   $('about').textContent = `Wersja ${APP_VERSION}. Dane: Open-Meteo (CC BY 4.0), aviationweather.gov, IMGW-PIB. Ocena ma charakter pomocniczy – decyzję o locie podejmuje pilot.`;
 }
 
@@ -481,22 +521,21 @@ $('ghConnect').onclick = async () => {
   const token = $('ghToken').value.trim(); if (!token) { $('ghToken').focus(); return; }
   $('ghMsg').textContent = 'Sprawdzam klucz…'; $('ghMsg').className = 'small muted';
   try {
-    // Najpierw weź istniejące wspólne progi, potem próbny zapis potwierdza prawa klucza.
+    // Najpierw weź istniejące wspólne minima, potem próbny zapis potwierdza prawa klucza.
     store.saveToken(token);
     if (!await syncThresholds()) throw S.syncErr;
     const s = store.getSync(), updated = s.updated || new Date().toISOString();
-    await sync.push(S.settings.repo, token, S.settings.thresholds, updated);
+    await sync.push(S.settings.repo, token, sync.MINIMA, () => ({ updated, thresholds: S.settings.thresholds }));
     store.saveSync({ updated, pending: false });
-    $('ghToken').value = ''; $('ghMsg').textContent = ''; renderToken(); syncThresholds();
+    $('ghToken').value = ''; $('ghMsg').textContent = ''; renderToken(); syncAll();
   } catch (e) { store.saveToken(''); $('ghMsg').textContent = `Nie połączono: ${e.message}.`; $('ghMsg').className = 'small c2'; }
 };
 $('ghDisconnect').onclick = () => { store.saveToken(''); renderToken(); };
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncThresholds(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncAll(); });
 $('thReset').onclick = () => { saveThresholds({ ...DEFAULT_THRESHOLDS }); renderThresholds(); };
 $('hubAdd').onclick = () => {
-  const name = prompt('Nazwa huba', S.loc.name); if (!name) return;
-  S.hubs.push({ id: 'h' + Date.now(), name, lat: +S.loc.lat.toFixed(5), lon: +S.loc.lon.toFixed(5) });
-  store.saveHubs(S.hubs); drawHubs(); renderSettings();
+  const name = (prompt('Nazwa lokalizacji', S.loc.name) || '').trim(); if (!name) return;
+  changeHub({ id: 'h' + Date.now() + Math.random().toString(36).slice(2, 6), name, lat: +S.loc.lat.toFixed(5), lon: +S.loc.lon.toFixed(5) });
 };
 $('genSave').onclick = () => {
   S.settings.model = $('model').value; S.settings.repo = $('repo').value.trim();

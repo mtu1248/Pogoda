@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { parsePiotrkow, metarTime } from '../collector/piotrkow.mjs';
 import { piotrkowToObs, piotrkowNear, meteoToObs } from '../js/sources.js';
 import { spreadState, assess } from '../js/assess.js';
-import { cleanThresholds, decide } from '../js/sync.js';
-import { DEFAULT_THRESHOLDS as TH } from '../js/config.js';
+import { cleanThresholds, cleanHubs, mergeHubs, decide } from '../js/sync.js';
+import { DEFAULT_THRESHOLDS as TH, DEFAULT_HUBS, DEFAULT_SETTINGS } from '../js/config.js';
+import { migrateHubs, getSettings } from '../js/store.js';
 const ok = (n, f) => { f(); console.log('ok', n); };
 const now = new Date('2026-12-27T12:19:40Z');
 const cell = v => `<td class="EraseOnTimeout">\r\n${v}\r\n\r\n </td>`;
@@ -32,8 +33,8 @@ ok('alarm T–Td tylko gdy oba ≤ 0', () => {
   const a = (t, d) => spreadState(t, d, TH).alarm;
   assert.deepEqual([a(0, 0), a(-5, -5), a(-5, -4.8), a(5, 5), a(-5, -6), a(0.04, 0.04), a(0.2, 0.2)], [true, true, true, false, false, true, false]);
 });
-ok('alarm zawsze NIELOTNE', () => assert.equal(assess({ temp: -2, dew: -2, wind10: 1 }, { ...TH, spreadNogo: -5, spreadWarn: -5 }).level, 2));
-ok('progi z sieci są sprawdzane', () => { const c = cleanThresholds({ windWarn: 5, windNogo: 'x', gustWarn: null, obce: 1, nightIsWarn: true }); assert.deepEqual(c, { ...TH, windWarn: 5, nightIsWarn: true }); });
+ok('alarm zawsze NIELOTNE', () => assert.equal(assess({ temp: -2, dew: -2, wind10: 1 }, { ...TH, spreadWarn: -5 }).level, 2));
+ok('minima z sieci są sprawdzane', () => { const c = cleanThresholds({ windWarn: 5, windNogo: 'x', gustWarn: null, obce: 1, nightIsWarn: true }); assert.deepEqual(c, { ...TH, windWarn: 5, nightIsWarn: true }); });
 ok('synchronizacja: decyzje', () => {
   const r = { updated: '2026-02' };
   assert.equal(decide(null, { updated: null }), 'none');
@@ -45,3 +46,23 @@ ok('synchronizacja: decyzje', () => {
   assert.equal(decide(r, { updated: '2026-02' }), 'none');
 });
 ok('IMGW telemetria: czas UTC', () => assert.equal(new Date(meteoToObs({ wiatr_srednia_predkosc_data: '2026-12-27 12:00:00' }).time).toISOString(), '2026-12-27T12:00:00.000Z'));
+const hub = (id, u, x = {}) => ({ id, name: id, lat: 51, lon: 19, ...(u ? { u } : {}), ...x });
+const ids = l => l.filter(h => !h.del).map(h => h.id).sort().join();
+ok('lokalizacje: dwie osoby dodają naraz', () => assert.equal(ids(mergeHubs([hub('a'), hub('b', '2')], [hub('a'), hub('c', '2')])), 'a,b,c'));
+ok('lokalizacje: usunięta nie wraca, nowsza edycja wygrywa', () => {
+  assert.equal(ids(mergeHubs([{ id: 'a', del: true, u: '3' }], [hub('a', '2')])), '');
+  assert.equal(mergeHubs([hub('a', '2', { name: 'stara' })], [hub('a', '3', { name: 'nowa' })])[0].name, 'nowa');
+});
+ok('lokalizacje: złe wpisy odrzucane', () => assert.equal(cleanHubs([hub('"><b>'), hub('a', '', { lat: 'x' }), hub('b', '', { lon: 999 }), null, hub('ok')]).length, 1));
+ok('lokalizacje: przejście ze starej wersji', () => {
+  const m = migrateHubs([DEFAULT_HUBS[0], { ...DEFAULT_HUBS[1], lat: 52.4 }, hub('h1')]);
+  assert.equal(ids(m), 'debina,h1,warta'); assert.equal(m.find(h => h.id === 'warta').u, undefined);
+  assert.equal(ids(mergeHubs(DEFAULT_HUBS, m)), 'debina,h1,warta'); assert.equal(ids(migrateHubs(null)), 'debina,piotrkow,warta');
+});
+ok('wysokość: domyślnie 60 m, stare 120 raz zmienione', () => {
+  let v; globalThis.localStorage = { getItem: () => v };
+  v = null; assert.equal(getSettings().altitude, 60); assert.equal(DEFAULT_SETTINGS.altitude, 60);
+  v = '{"altitude":120}'; assert.equal(getSettings().altitude, 60);
+  v = '{"altitude":120,"v":2}'; assert.equal(getSettings().altitude, 120);
+  v = '{"altitude":90}'; assert.equal(getSettings().altitude, 90);
+});

@@ -1,7 +1,7 @@
 // Konfiguracja domyślna. Wszystko, co użytkownik zmienia, ląduje w localStorage (store.js).
-export const APP_VERSION = '2.1.1';
+export const APP_VERSION = '2.2.0';
 
-// Progi oceny. warn = WARUNKOWO, nogo = NIELOTNE.
+// Minima. warn = WARUNKOWO, nogo = NIELOTNE.
 export const DEFAULT_THRESHOLDS = {
   windWarn: 8, windNogo: 12,          // m/s, średni wiatr na wysokości lotu (maks. w profilu 0..H)
   gustWarn: 10, gustNogo: 15,         // m/s, porywy na wysokości lotu
@@ -9,15 +9,15 @@ export const DEFAULT_THRESHOLDS = {
   precipProbWarn: 60,                 // %
   tempMinNogo: -10, tempMinWarn: 0,   // °C
   tempMaxWarn: 35, tempMaxNogo: 40,   // °C
-  spreadWarn: 3, spreadNogo: 1,       // °C, różnica T - Td (kondensacja)
-  icingTemp: 3,                       // °C, poniżej tej temp. mały spread = ryzyko oblodzenia
+  spreadWarn: 3,                      // °C, T - Td, od której jest kondensacja (sama w sobie tylko WARUNKOWO)
+  icingTemp: 0,                       // °C, kondensacja przy tej temp. i niższej = ryzyko oblodzenia (NIELOTNE)
   humWarn: 90, humNogo: 97,           // %
   visWarn: 3000, visNogo: 1000,       // m (VLOS)
   nightIsWarn: false                  // czy noc obniża ocenę do WARUNKOWO
 };
 
 export const DEFAULT_SETTINGS = {
-  altitude: 120,              // m AGL, planowana maks. wysokość lotu
+  altitude: 60,               // m AGL, planowana maks. wysokość lotu
   repo: 'mtu1248/pogoda',     // repo z gałęzią `data` (zbieracz GitHub Actions)
   thresholds: { ...DEFAULT_THRESHOLDS }
 };

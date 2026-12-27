@@ -13,7 +13,9 @@ ok('wiatr: 120m NIELOTNE, 30m WARUNKOWO, 10m LOTNE', () => {
   assert.equal(assess(w,TH,120).level,2); assert.equal(assess(w,TH,30).level,1); assert.equal(assess(w,TH,10).level,0);
 });
 ok('mgła', () => assert.equal(assess({...calm,code:45},TH).level,2));
-ok('oblodzenie spread mały i zimno', () => assert.equal(assess({...calm,temp:1,dew:-1},TH).level,2));
+ok('kondensacja przy 0 i niżej = oblodzenie NIELOTNE', () => { for (const t of [0,-1]) { const a=assess({...calm,temp:t,dew:t-2},TH); assert.equal(a.level,2); assert.equal(a.reasons[0].param,'oblodzenie'); } });
+ok('sama kondensacja powyżej 0 tylko WARUNKOWO', () => { for (const [t,d] of [[5,5],[1,-1],[0.5,0.5]]) assert.equal(assess({...calm,temp:t,dew:d},TH).level,1); });
+ok('mróz bez kondensacji nie jest oblodzeniem', () => assert(!assess({...calm,temp:-1,dew:-8},TH).reasons.some(r=>r.param==='oblodzenie')));
 ok('kondensacja ciepło WARUNKOWO', () => assert.equal(assess({...calm,temp:12,dew:9.5,hum:85},TH).level,1));
 ok('noc informacyjnie', () => assert.equal(assess({...calm,isDay:0},TH).level,0));
 ok('summarize', () => { const s=summarize([calm,{...calm,code:95}],TH,120); assert.deepEqual(s.cnt,[1,0,1]); assert.equal(s.why['burza'],1); });

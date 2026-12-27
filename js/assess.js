@@ -59,23 +59,24 @@ export const WMO_PL = {
 };
 
 /**
- * Stan różnicy T–Td. alarm = T–Td ≤ 0 i jednocześnie T ≤ 0°C (po zaokrągleniu do 0,1, tak jak na ekranie) – zawsze NIELOTNE.
+ * Stan różnicy T–Td. Sama kondensacja to ostrzeżenie; NIELOTNE dopiero przy T ≤ icingTemp (ryzyko oblodzenia).
+ * alarm = T–Td ≤ 0 i jednocześnie T ≤ 0°C (po zaokrągleniu do 0,1, tak jak na ekranie) – zawsze NIELOTNE.
  * @returns {null|{spread:number, level:number, cold:boolean, alarm:boolean, label:string}}
  */
 export function spreadState(temp, dew, th) {
   if (temp == null || dew == null || Number.isNaN(temp - dew)) return null;
   const r1 = v => Math.round(v * 10) / 10 + 0;
-  const spread = r1(temp - dew), cold = temp <= th.icingTemp;
+  const spread = r1(temp - dew), cold = r1(temp) <= th.icingTemp;
   const alarm = spread <= 0 && r1(temp) <= 0;
-  const level = alarm || spread <= th.spreadNogo ? 2 : spread <= th.spreadWarn ? (cold ? 2 : 1) : 0;
-  const label = alarm ? 'OBLODZENIE' : !level ? 'sucho, bez ryzyka' : cold ? 'ryzyko oblodzenia' : level === 2 ? 'kondensacja / mgła' : 'ryzyko kondensacji';
+  const level = alarm ? 2 : spread <= th.spreadWarn ? (cold ? 2 : 1) : 0;
+  const label = alarm ? 'OBLODZENIE' : !level ? 'sucho, bez ryzyka' : cold ? 'ryzyko oblodzenia' : 'ryzyko kondensacji';
   return { spread, level, cold, alarm, label };
 }
 
 /**
  * Ocena jednej godziny.
  * @param {object} w  {temp, dew, hum, precip, precipProb, code, vis, wind10, wind80, wind120, gust10, isDay}
- * @param {object} th progi (DEFAULT_THRESHOLDS)
+ * @param {object} th minima (DEFAULT_THRESHOLDS)
  * @param {number} alt wysokość lotu [m]
  * @returns {{level:number, reasons:Array<{level:number,param:string,text:string}>, wind:number, gust:number}}
  */
@@ -122,7 +123,7 @@ export function assess(w, th, alt = 120) {
 
   // Punkt rosy: kondensacja / oblodzenie
   const sp = spreadState(w.temp, w.dew, th);
-  if (sp?.level) add(sp.level, 'kondensacja', `T–Td ${sp.spread.toFixed(1)}°C ${sp.cold ? `przy ${w.temp.toFixed(1)}°C – ` : '– '}${sp.label}`);
+  if (sp?.level) add(sp.level, sp.level === 2 ? 'oblodzenie' : 'kondensacja', `T–Td ${sp.spread.toFixed(1)}°C ${sp.cold ? `przy ${w.temp.toFixed(1)}°C – ` : '– '}${sp.label}`);
 
   // Wilgotność
   if (w.hum != null) {

@@ -22,11 +22,11 @@
 W Terminalu w folderze `pogoda-app`: `python3 -m http.server 8080`, potem http://localhost:8080
 (METAR/TAF pojawią się dopiero, gdy działa zbieracz na GitHubie.)
 
-## Wspólne progi na wszystkich urządzeniach
-Odczyt działa wszędzie sam. Zapis trzeba raz włączyć w każdej przeglądarce, w której zmieniasz progi:
+## Wspólne minima i lokalizacje na wszystkich urządzeniach
+Odczyt działa wszędzie sam. Zapis trzeba raz włączyć w każdej przeglądarce, w której zmieniasz minima albo lokalizacje:
 1. Zaloguj się na GitHub i otwórz https://github.com/settings/personal-access-tokens/new?name=Pogoda&expires_in=366&contents=write
 2. **Repository access** → **Only select repositories** → wybierz `pogoda`.
 3. W **Permissions** sprawdź, że jest **Contents: Read and write**.
 4. Kliknij **Generate token** i skopiuj klucz (`github_pat_…`).
-5. W aplikacji: **Ustawienia** → pole pod progami → wklej → **Połącz**.
+5. W aplikacji: **Ustawienia** → pole pod minimami → wklej → **Połącz**.
 Klucza nikomu nie wysyłaj. Po roku wygaśnie i trzeba utworzyć nowy.

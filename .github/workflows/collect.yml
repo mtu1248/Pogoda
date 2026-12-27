@@ -1,7 +1,7 @@
 name: Zbieranie danych pogodowych
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '7,22,37,52 * * * *' # poza pełnym kwadransem, kiedy GitHub najczęściej pomija uruchomienia
   workflow_dispatch:
 permissions:
   contents: write
