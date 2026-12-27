@@ -36,7 +36,7 @@ async function status() {
 export async function render() {
   if (busy) return;
   let x; try { x = await status(); } catch (e) { box.innerHTML = `<h3>Powiadomienia o oknie lotnym</h3><p class="small c1">Nie udało się sprawdzić ustawień: ${esc(e.message)}.</p>`; return; }
-  const { st, on } = x, c = cleanPush(P?.conf ?? { alt: S.settings.altitude }), newUrl = `https://github.com/${repo()}/settings/secrets/actions/new`;
+  const { st, on } = x, c = cleanPush(P?.conf), newUrl = `https://github.com/${repo()}/settings/secrets/actions/new`;
   const hrs = (id, v) => `<select id="${id}">${[...Array(24).keys()].map(h => `<option value="${h}" ${h === v ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select>`;
   let device;
   if (!P) device = '';
@@ -84,7 +84,7 @@ async function makeKeys(replace) {
   const k = await newKeys();
   await write(r => {
     if (r && !replace) return r; // ktoś skonfigurował w międzyczasie na innym urządzeniu
-    return { key: k.key, box: k.box, conf: r?.conf ?? { alt: S.settings.altitude, model: S.settings.model }, subs: {} };
+    return { key: k.key, box: k.box, conf: r?.conf ?? { model: S.settings.model }, subs: {} };
   });
   if (P.key === k.key) secret = k.secret;
 }

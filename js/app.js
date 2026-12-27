@@ -1,4 +1,4 @@
-import { APP_VERSION, AIRPORTS, EPPT, DEFAULT_THRESHOLDS, IMGW_ATTRIBUTION } from './config.js';
+import { APP_VERSION, AIRPORTS, EPPT, DEFAULT_SETTINGS, DEFAULT_THRESHOLDS, IMGW_ATTRIBUTION } from './config.js';
 import { assess, spreadState, omToHours, obsWithProfile, windProfile, LEVEL_NAME, WMO_PL, fmtVis, nearest, haversine } from './assess.js';
 import { newestMetars } from './metar.js';
 import { NEAR_KM, addDays, addHours, archiveObs, hourKey, loadArchive, loadModel, nearestFrom, ratePeriod, rates, recentNights, warsaw } from './history.js';
@@ -50,7 +50,7 @@ function drawHubs() {
     const col = lv == null ? '' : `style="background:${['#16a34a', '#d97706', '#dc2626'][lv]}"`;
     return `<button data-hub="${h.id}"><span class="dot" ${col}></span>${esc(h.name)}</button>`;
   }).join('');
-  $('hubs').querySelectorAll('button').forEach(b => b.onclick = () => setLoc(S.hubs.find(h => h.id === b.dataset.hub)));
+  $('hubs').querySelectorAll('button').forEach(b => b.onclick = () => { if (tabOpen('all')) openTab('now'); setLoc(S.hubs.find(h => h.id === b.dataset.hub)); });
 }
 
 // ---------- lokalizacja i ładowanie ----------
@@ -164,7 +164,7 @@ async function loadHubs() {
     try { S.hubHours[h.id] = { lat: h.lat, lon: h.lon, hours: omToHours(await src.fetchForecast(h.lat, h.lon, S.settings.model)) }; }
     catch { /* zostają poprzednie godziny */ }
   }));
-  rateHubs(); loadPast();
+  S.hubsReady = true; rateHubs(); loadPast();
 }
 const isHere = h => S.loc && haversine(h.lat, h.lon, S.loc.lat, S.loc.lon) < .05;
 
@@ -383,6 +383,7 @@ function renderTable() {
   const now = warsaw(), k = hourKey(now) + ':00', from = addHours(k, -BACK), th = S.settings.thresholds, alt = S.settings.altitude;
   const arch = S.past?.data || { snaps: [], metars: [] };
   tl = {};
+  $('allAlt').textContent = `do ${alt} m`; $('allAlt').className = alt === DEFAULT_SETTINGS.altitude ? 'muted' : 'c1';
   for (const h of S.hubs) {
     const r = S.hubRate[h.id]; if (!r) continue;
     const past = ratePeriod(r.model, archiveObs(h, arch, r.model, from, k, th, alt), from, k, th, alt).hours.map(pastCell);
@@ -392,7 +393,7 @@ function renderTable() {
   $('allTable').innerHTML = !S.hubs.length ? '<p class="muted">Dodaj lokalizacje w Ustawieniach.</p>' :
     (all[0] ? `<div class="tl-row head"><div></div>${axis(all[0], now, dayLabel)}<div></div></div>` : '') + S.hubs.map(h => {
       const r = S.hubRate[h.id], name = `<button class="tl-name" data-go="${h.id}">${esc(h.name)} <span class="muted">›</span></button>`;
-      if (!r) return `<div class="tl-row"><div>${name}<span class="muted small">brak danych prognozy</span></div></div>`;
+      if (!r) return `<div class="tl-row"><div>${name}<span class="muted small">${S.hubsReady ? 'brak danych prognozy' : 'wczytuję prognozę…'}</span></div></div>`;
       const w = nextWindow(r.hours, now);
       return `<div class="tl-row"><div class="tl-id">${name}${pill(r.level)}</div>
         <div class="tl" data-tl="${h.id}">${lane(tl[h.id], now, th.gustNogo, max)}</div>
@@ -649,11 +650,14 @@ $('search').oninput = e => {
 $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => {
   $('tabs').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + b.dataset.tab));
-  if (b.dataset.tab === 'now') setTimeout(() => map.invalidateSize(), 50);
+  if (b.dataset.tab === 'now') setTimeout(() => {
+    const first = !map.getSize().x; map.invalidateSize();          // mapa startuje w ukrytej zakładce
+    if (first) map.setView([S.loc.lat, S.loc.lon], map.getZoom());
+  }, 50);
   if (b.dataset.tab === 'all') { renderTable(); loadPast(); }
   if (b.dataset.tab === 'rep') { renderReports(); renderNights(); if (!S.rep) runReport(); }
 });
-$('alt').oninput = e => { S.settings.altitude = +e.target.value; store.saveSettings(S.settings); renderAll(); };
+$('alt').oninput = e => { S.settings.altitude = +e.target.value; renderAll(); };
 $('refreshBtn').onclick = () => load(true);
 $('update').onclick = reloadFresh;
 $('hPrevNight').onclick = presetNight;

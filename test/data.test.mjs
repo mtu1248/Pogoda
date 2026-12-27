@@ -60,12 +60,12 @@ ok('lokalizacje: przejście ze starej wersji', () => {
   assert.equal(ids(m), 'debina,h1,warta'); assert.equal(m.find(h => h.id === 'warta').u, undefined);
   assert.equal(ids(mergeHubs(DEFAULT_HUBS, m)), 'debina,h1,warta'); assert.equal(ids(migrateHubs(null)), 'debina,piotrkow,warta');
 });
-ok('wysokość: domyślnie 60 m, stare 120 raz zmienione', () => {
+ok('wysokość: po otwarciu zawsze 60 m, także gdy zapisana była inna', () => {
   let v; globalThis.localStorage = { getItem: () => v };
   v = null; assert.equal(getSettings().altitude, 60); assert.equal(DEFAULT_SETTINGS.altitude, 60);
   v = '{"altitude":120}'; assert.equal(getSettings().altitude, 60);
-  v = '{"altitude":120,"v":2}'; assert.equal(getSettings().altitude, 120);
-  v = '{"altitude":90}'; assert.equal(getSettings().altitude, 90);
+  v = '{"altitude":120,"v":2}'; assert.equal(getSettings().altitude, 60);
+  v = '{"altitude":90}'; assert.equal(getSettings().altitude, 60);
 });
 ok('METAR surowy', () => {
   const m = metarItem('EPLL 271330Z 25006G18KT 220V280 3500 -DZ BR OVC004 M01/M03 Q1014 =', new Date('2026-12-27T13:40Z'));
