@@ -1,5 +1,6 @@
 import { APP_VERSION, AIRPORTS, EPPT, DEFAULT_THRESHOLDS, IMGW_ATTRIBUTION, IMGW_SYNOP } from './config.js';
 import { assess, spreadState, omToHours, windProfile, summarize, LEVEL_NAME, WMO_PL, fmtVis, nearest, haversine } from './assess.js';
+import { newestMetars } from './metar.js';
 import * as src from './sources.js';
 import * as store from './store.js';
 import * as sync from './sync.js';
@@ -62,17 +63,20 @@ function setLoc(loc) {
   load();
 }
 
-async function load() {
-  const { lat, lon } = S.loc;
+let loadSeq = 0;
+async function load(manual = false) {
+  const { lat, lon } = S.loc, seq = ++loadSeq, repo = S.settings.repo;
   $('topVerdict').textContent = '…'; $('topVerdict').className = 'verdict';
-  const [fc, latest, synop, meteo] = await Promise.allSettled([
+  const [fc, collected, metars, tafs, synop, meteo] = await Promise.allSettled([
     src.fetchForecast(lat, lon, S.settings.model),
-    src.fetchCollectedLatest(S.settings.repo),
+    src.fetchCollectedLatest(repo, store.getToken()),
+    src.fetchMetars(),
+    src.fetchTafs(),
     src.fetchImgwSynop(lat, lon, 2),
     src.fetchImgwMeteo(lat, lon, 2),
     syncAll()
   ]);
-  const errs = [];
+  if (seq !== loadSeq) return; // w międzyczasie wybrano inne miejsce
   if (fc.status === 'fulfilled') {
     S.hours = omToHours(fc.value); S.daily = fc.value.daily;
     store.saveLastForecast({ loc: S.loc, fc: fc.value, at: new Date().toISOString() });
@@ -81,22 +85,63 @@ async function load() {
     const last = store.getLastForecast();
     if (last && haversine(last.loc.lat, last.loc.lon, lat, lon) < 1) { S.hours = omToHours(last.fc); S.daily = last.fc.daily; }
     $('offline').classList.remove('hidden');
-    errs.push('Open-Meteo: ' + fc.reason.message);
   }
-  S.latest = latest.status === 'fulfilled' ? latest.value : null;
-  if (!S.latest) errs.push('zbieracz METAR (GitHub): brak danych – sprawdź repo w Ustawieniach');
-
-  // Pomiary: METAR z GitHuba, IMGW bezpośrednio (z GitHuba jako zapas)
-  const obs = [...src.piotrkowNear(S.latest, lat, lon), ...src.nearestMetars(S.latest, lat, lon, 3)];
-  if (synop.status === 'fulfilled' && synop.value.length) obs.push(...synop.value);
-  else if (S.latest?.synop) obs.push(...nearestFrom(S.latest.synop.map(src.synopToObs), lat, lon, 2));
-  if (meteo.status === 'fulfilled' && meteo.value.length) obs.push(...meteo.value);
-  else if (S.latest?.meteo) obs.push(...nearestFrom(S.latest.meteo.map(src.meteoToObs), lat, lon, 2));
-  if (synop.status === 'rejected' && meteo.status === 'rejected' && !S.latest) errs.push('IMGW: ' + synop.reason.message);
-  S.obs = obs;
-  S.errs = errs;
+  const val = r => r.status === 'fulfilled' ? r.value : null;
+  if (val(collected) && !(S.collected?.t > collected.value.t)) S.collected = collected.value;
+  S.live = { metars: val(metars) || [], tafs: val(tafs) || [], synop: val(synop) || [], meteo: val(meteo) || [] };
+  S.errs = [];
+  if (fc.status === 'rejected') S.errs.push('Open-Meteo: ' + fc.reason.message);
+  if (!S.live.metars.length && !S.collected?.metar) S.errs.push('METAR: ' + (metars.reason?.message || 'brak'));
+  if (!S.live.synop.length && !S.live.meteo.length && !S.collected?.synop) S.errs.push('IMGW: ' + (meteo.reason?.message || 'brak'));
+  buildObs();
   renderAll();
   loadHubs();
+  freshenCollected(manual);
+  checkVersion();
+}
+
+// Pomiary: METAR i IMGW bezpośrednio ze źródeł, dane zbieracza jako zapas; stacja Piotrków tylko ze zbieracza.
+function buildObs() {
+  const { lat, lon } = S.loc, c = S.collected, L = S.live;
+  S.latest = { ...(c || {}), metar: newestMetars(L.metars, c?.metar || []), taf: L.tafs.length ? L.tafs : c?.taf || [] };
+  S.obs = [...src.piotrkowNear(S.latest, lat, lon), ...src.nearestMetars(S.latest, lat, lon, 3),
+    ...(L.synop.length ? L.synop : nearestFrom((c?.synop || []).map(src.synopToObs), lat, lon, 2)),
+    ...(L.meteo.length ? L.meteo : nearestFrom((c?.meteo || []).map(src.meteoToObs), lat, lon, 2))];
+}
+
+// Stacja Piotrków nie jest dostępna z przeglądarki (HTTP bez CORS). Gdy odczyt jest stary, aplikacja z kluczem
+// sama uruchamia zbieracz na GitHubie i czeka na wynik (ok. minuty).
+let collecting = false;
+async function freshenCollected(manual) {
+  const msg = (t, c = 'muted') => { $('collectStatus').textContent = t; $('collectStatus').className = 'small ' + c; };
+  const token = store.getToken(), repo = S.settings.repo, before = S.collected?.t || '';
+  const age = before ? (Date.now() - new Date(before)) / 60000 : Infinity;
+  if (collecting) return;
+  if (age < (manual ? 3 : 9)) return msg('');
+  if (!token) return msg(age > 30 ? `Stacja Piotrków: ostatni odczyt ${before ? ago(before) : 'nieznany'}. Aby aplikacja sama pobierała świeży, wklej w tej przeglądarce klucz GitHub w Ustawieniach.` : '', 'c1');
+  if (Date.now() - store.getLastCollect() < 3 * 60000) return;
+  collecting = true; store.saveLastCollect(Date.now()); msg('Pobieram świeży odczyt stacji Piotrków, potrwa ok. minuty…');
+  try {
+    await src.requestCollect(repo, token);
+    for (const s of [25, 10, 10, 15, 20, 30, 40]) {
+      await new Promise(r => setTimeout(r, s * 1000));
+      const c = await src.fetchCollectedLatest(repo, token).catch(() => null);
+      if (c && c.t > before) { S.collected = c; buildObs(); renderAll(); loadHubs(); msg(''); return; }
+    }
+    msg('Zbieracz na GitHubie nie odpowiedział w 2,5 minuty. Spróbuję ponownie przy odświeżeniu.', 'c1');
+  } catch (e) { msg(`Nie udało się pobrać świeżego odczytu stacji Piotrków: ${e.message}.`, 'c1'); }
+  finally { collecting = false; }
+}
+
+// Otwarta karta lub aplikacja w Docku potrafi działać dniami na starej wersji: sprawdzamy i przeładowujemy.
+async function checkVersion() {
+  try {
+    const v = /APP_VERSION = '([^']+)'/.exec(await (await fetch('js/config.js', { cache: 'no-store' })).text())?.[1];
+    if (!v || v === APP_VERSION) return;
+    $('update').classList.remove('hidden');
+    const busy = thDirty || S.hist || collecting || $('repDlg').open || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+    if (!busy && sessionStorage.getItem('sfp.reload') !== v) { sessionStorage.setItem('sfp.reload', v); location.reload(); }
+  } catch { /* offline */ }
 }
 
 function nearestFrom(list, lat, lon, n) {
@@ -220,9 +265,9 @@ function renderNow() {
   $('obsNote').innerHTML = (metarRaw ? `<div class="mono">${metarRaw}</div>` : '') +
     (pkMissing ? `<p class="c1">Stacja lotniska Piotrków: brak pomiarów${S.latest.piotrkow?.error ? ' (' + esc(S.latest.piotrkow.error) + ')' : ''}.</p>` : '') +
     `<p>Wiatr w m/s. Ocena pomiaru: wiatr przy ziemi przeskalowany kształtem profilu z modelu. ${IMGW_ATTRIBUTION}.` +
-    (S.latest ? ` METAR/TAF zebrane ${ago(S.latest.t)}.` : '') + '</p>' +
+    ` METAR/TAF: MET Norway.${S.collected ? ` Stacja Piotrków odczytana ${ago(S.collected.t)}.` : ''}</p>` +
     (S.errs.length ? `<p class="c1">Nie udało się: ${esc(S.errs.join('; '))}</p>` : '');
-  $('taf').innerHTML = src.nearestTafs(S.latest, S.loc.lat, S.loc.lon, 2).map(t => esc(t.raw)).join('\n\n') || '<span class="muted">brak (wymaga zbieracza GitHub)</span>';
+  $('taf').innerHTML = src.nearestTafs(S.latest, S.loc.lat, S.loc.lon, 2).map(t => esc(t.raw)).join('\n\n') || '<span class="muted">brak</span>';
 }
 
 function renderForecast() {
@@ -284,6 +329,11 @@ async function runHistory() {
   for (let d = new Date(fUtc.getTime() - 864e5); d <= new Date(tUtc.getTime() + 864e5); d = new Date(d.getTime() + 864e5)) days.add(d.toISOString().slice(0, 10));
   const snaps = (await Promise.allSettled([...days].map(d => src.fetchCollectedDay(S.settings.repo, d))))
     .flatMap(r => r.status === 'fulfilled' ? r.value : []);
+  // METAR z archiwum IEM: dostępny dla każdego dnia, niezależnie od zbieracza
+  const near = nearest(AIRPORTS, lat, lon, 4).filter(a => a.dist <= 80), dl = [...days].sort();
+  const arch = near.length ? await src.fetchMetarHistory(near.map(a => a.icao), dl[0], dl.at(-1)).catch(() => []) : [];
+  const best = new Set(near.filter(a => arch.some(m => m.icaoId === a.icao)).slice(0, 2).map(a => a.icao));
+  snaps.push(...arch.filter(m => best.has(m.icaoId)).map(m => ({ metar: [m] })));
   const seen = new Set(), obs = [];
   for (const sn of snaps) {
     const list = [...src.piotrkowNear(sn, lat, lon), ...src.nearestMetars(sn, lat, lon, 2),
@@ -293,7 +343,7 @@ async function runHistory() {
       if (!o.time || o.dist > (o.source === 'METAR' ? 80 : 50)) continue;
       const lt = warsaw(new Date(o.time));
       if (lt < from || lt > to) continue;
-      const k = o.source + o.station + o.time; if (seen.has(k)) continue; seen.add(k);
+      const k = o.source + o.station + Date.parse(o.time); if (seen.has(k)) continue; seen.add(k);
       const mh = model?.res.find(h => hourKey(h.time) === hourKey(lt));
       obs.push({ ...o, lt, a: assess(obsWithProfile(o, mh), th, alt) });
     }
@@ -318,7 +368,7 @@ async function runHistory() {
       <h3>${esc(S.loc.name)} · ${from.replace('T', ' ')} – ${to.replace('T', ' ')} · do ${alt} m</h3>
       ${model ? `<p>Model (godziny): ${pill(0)} ${model.cnt[0]} &nbsp; ${pill(1)} ${model.cnt[1]} &nbsp; ${pill(2)} ${model.cnt[2]}</p>` : `<p class="c1">Model: ${esc(modelErr)}</p>`}
       <p>Pomiary (${obs.length}): ${pill(0)} ${obsCnt[0]} &nbsp; ${pill(1)} ${obsCnt[1]} &nbsp; ${pill(2)} ${obsCnt[2]}
-        ${!obs.length ? '<span class="muted small"> – brak archiwum pomiarów z tego okresu (zbieracz GitHub zbiera od dnia uruchomienia)</span>' : ''}</p>
+        ${!obs.length ? '<span class="muted small"> – brak archiwum pomiarów z tego okresu</span>' : ''}</p>
       ${why ? `<p>Główne przyczyny: ${esc(why)}</p>` : ''}
       <p><b>${esc(concl)}</b></p>
       <div class="form"><button class="primary" id="hSave">Zapisz jako weryfikację raportu pilota</button><button class="ghost" id="hCsv">CSV godzinowe</button></div>
@@ -472,7 +522,7 @@ function renderSettings() {
   $('repo').value = S.settings.repo;
   $('theme').value = store.getTheme();
   renderHubList();
-  $('about').textContent = `Wersja ${APP_VERSION}. Dane: Open-Meteo (CC BY 4.0), aviationweather.gov, IMGW-PIB. Ocena ma charakter pomocniczy – decyzję o locie podejmuje pilot.`;
+  $('about').textContent = `Wersja ${APP_VERSION}. Dane: Open-Meteo (CC BY 4.0), MET Norway (CC BY 4.0), Iowa Environmental Mesonet, aviationweather.gov, IMGW-PIB. Ocena ma charakter pomocniczy – decyzję o locie podejmuje pilot.`;
 }
 
 function applyTheme() { const t = store.getTheme(); if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; }
@@ -502,7 +552,8 @@ $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => {
   if (b.dataset.tab === 'rep') renderReports();
 });
 $('alt').oninput = e => { S.settings.altitude = +e.target.value; store.saveSettings(S.settings); renderAll(); };
-$('refreshBtn').onclick = () => load();
+$('refreshBtn').onclick = () => load(true);
+$('update').onclick = () => location.reload();
 $('hPrevNight').onclick = presetNight;
 $('hYesterday').onclick = presetYesterday;
 $('hGo').onclick = runHistory;
@@ -531,7 +582,7 @@ $('ghConnect').onclick = async () => {
   } catch (e) { store.saveToken(''); $('ghMsg').textContent = `Nie połączono: ${e.message}.`; $('ghMsg').className = 'small c2'; }
 };
 $('ghDisconnect').onclick = () => { store.saveToken(''); renderToken(); };
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncAll(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncAll(); checkVersion(); } });
 $('thReset').onclick = () => { saveThresholds({ ...DEFAULT_THRESHOLDS }); renderThresholds(); };
 $('hubAdd').onclick = () => {
   const name = (prompt('Nazwa lokalizacji', S.loc.name) || '').trim(); if (!name) return;

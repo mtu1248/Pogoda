@@ -2,7 +2,7 @@
 import { DEFAULT_SETTINGS, DEFAULT_HUBS } from './config.js';
 import { cleanThresholds, cleanHubs } from './sync.js';
 
-const K = { settings: 'sfp.settings', hubs: 'sfp.hubs', loc: 'sfp.loc', lastFc: 'sfp.lastFc', theme: 'sfp.theme', sync: 'sfp.sync', token: 'sfp.ghToken' };
+const K = { settings: 'sfp.settings', hubs: 'sfp.hubs', loc: 'sfp.loc', lastFc: 'sfp.lastFc', theme: 'sfp.theme', sync: 'sfp.sync', token: 'sfp.ghToken', collect: 'sfp.lastCollect' };
 
 const read = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -43,6 +43,9 @@ export const getSync = () => read(K.sync, { updated: null, pending: false });
 export const saveSync = s => write(K.sync, s);
 export const getToken = () => read(K.token, '');
 export const saveToken = t => t ? write(K.token, t) : localStorage.removeItem(K.token);
+
+export const getLastCollect = () => read(K.collect, 0);
+export const saveLastCollect = t => write(K.collect, t);
 
 // ---------- IndexedDB: raporty pilotów ----------
 let dbp;

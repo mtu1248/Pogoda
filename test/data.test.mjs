@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { parsePiotrkow, metarTime } from '../collector/piotrkow.mjs';
-import { piotrkowToObs, piotrkowNear, meteoToObs } from '../js/sources.js';
+import { parsePiotrkow } from '../collector/piotrkow.mjs';
+import { metarTime, metarItem, newestMetars } from '../js/metar.js';
+import { piotrkowToObs, piotrkowNear, meteoToObs, metarToObs, parseMetarCsv } from '../js/sources.js';
 import { spreadState, assess } from '../js/assess.js';
 import { cleanThresholds, cleanHubs, mergeHubs, decide } from '../js/sync.js';
 import { DEFAULT_THRESHOLDS as TH, DEFAULT_HUBS, DEFAULT_SETTINGS } from '../js/config.js';
@@ -65,4 +66,17 @@ ok('wysokość: domyślnie 60 m, stare 120 raz zmienione', () => {
   v = '{"altitude":120}'; assert.equal(getSettings().altitude, 60);
   v = '{"altitude":120,"v":2}'; assert.equal(getSettings().altitude, 120);
   v = '{"altitude":90}'; assert.equal(getSettings().altitude, 90);
+});
+ok('METAR surowy', () => {
+  const m = metarItem('EPLL 271330Z 25006G18KT 220V280 3500 -DZ BR OVC004 M01/M03 Q1014 =', new Date('2026-12-27T13:40Z'));
+  assert.deepEqual([m.icaoId, m.temp, m.dewp, m.wdir, m.wspd, m.wgst, m.obsTime], ['EPLL', -1, -3, 250, 6, 18, Date.parse('2026-12-27T13:30Z') / 1000]);
+  const o = metarToObs(m); assert.equal(o.vis, 3500); assert.equal(o.code, 53);
+  assert.equal(metarItem('EPLL 271330Z VRB02KT CAVOK 00/M00 Q1014').dewp, 0); assert.equal(metarItem('EPLL 271330Z NIL='), null);
+});
+ok('METAR: najnowszy z kilku źródeł', () => assert.equal(newestMetars([{ icaoId: 'A', obsTime: 1 }], [{ icaoId: 'A', obsTime: 2 }, { icaoId: 'B', obsTime: 1 }]).find(m => m.icaoId === 'A').obsTime, 2));
+ok('METAR: archiwum CSV', () => { const l = parseMetarCsv('station,valid,metar\nEPLL,2025-03-01 00:30,EPLL 010030Z 14007KT 6000 OVC006 01/00 Q1019\n'); assert.equal(l.length, 1); assert.equal(l[0].obsTime, Date.parse('2025-03-01T00:30Z') / 1000); });
+ok('IMGW telemetria: stare wartości odrzucane', () => {
+  const d = '2026-12-27 13:20:00', o = meteoToObs({ wiatr_srednia_predkosc: '2.5', wiatr_srednia_predkosc_data: d, wiatr_poryw_10min: '11', wiatr_poryw_10min_data: '2026-11-27 18:00:00',
+    wiatr_predkosc_maksymalna: '3.4', wiatr_predkosc_maksymalna_data: d, temperatura_powietrza: '4.9', temperatura_powietrza_data: '2026-12-27 12:40:00', wilgotnosc_wzgledna: '95.3', wilgotnosc_wzgledna_data: d });
+  assert.equal(o.gust10, 3.4); assert.equal(o.temp, 4.9); assert(Math.abs(o.dew - 4.2) < .1);
 });

@@ -1,17 +1,9 @@
 // Parser stacji lotniska Piotrków (EPPT, Aviomet MetNet). Dane są w tabelach pod /ATC/PartialTables,
 // strona /atc to tylko ramka, która doczytuje je skryptem.
+import { metarTime } from '../js/metar.js';
+
 const clean = s => s.replace(/<[^>]+>/g, ' ').replace(/&deg;|&#176;/gi, '°').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
 const num = s => { const m = /([-−M]?)\s*(\d+(?:[.,]\d+)?)/.exec(s || ''); return m ? (m[1] ? -1 : 1) * Number(m[2].replace(',', '.')) : null; };
-
-// "271200Z" -> ISO; miesiąc dobierany tak, żeby data nie wypadła w przyszłości.
-export function metarTime(raw, now = new Date()) {
-  const m = /\b(\d{2})(\d{2})(\d{2})Z\b/.exec(raw || ''); if (!m) return null;
-  for (let back = 0; back < 3; back++) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, +m[1], +m[2], +m[3]));
-    if (d.getUTCDate() === +m[1] && d - now < 3600e3) return d.toISOString();
-  }
-  return null;
-}
 
 export function parsePiotrkow(html, now = new Date()) {
   const rows = [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]

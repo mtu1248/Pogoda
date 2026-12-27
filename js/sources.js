@@ -1,6 +1,7 @@
 // Pobieranie danych ze źródeł. Każda funkcja zwraca dane albo rzuca błąd – UI pokazuje, co się nie udało.
 import { OM_HOURLY, AIRPORTS, IMGW_SYNOP, EPPT } from './config.js';
 import { nearest, haversine } from './assess.js';
+import { metarItem, newestMetars } from './metar.js';
 
 const TZ = 'Europe/Warsaw';
 const KT = 0.514444;
@@ -15,11 +16,11 @@ async function getJSON(url, timeout = 15000) {
   } finally { clearTimeout(t); }
 }
 
-async function getText(url, timeout = 15000) {
+async function getText(url, timeout = 15000, headers = {}) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), timeout);
   try {
-    const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+    const r = await fetch(url, { signal: ctl.signal, cache: 'no-store', headers });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return await r.text();
   } finally { clearTimeout(t); }
@@ -76,14 +77,19 @@ export function synopToObs(s) {
 
 const utc = t => t ? t.replace(' ', 'T') + 'Z' : null;
 
+// Każdy parametr telemetrii ma własną datę i część bywa nieaktualna od tygodni (np. poryw_10min).
+// Bierzemy tylko wartości z tej samej chwili co wiatr (temperatura przychodzi z opóźnieniem do ok. godziny).
 export function meteoToObs(s) {
+  const ref = utc(s.wiatr_srednia_predkosc_data || s.wilgotnosc_wzgledna_data);
+  const val = (k, min) => { const d = utc(s[k + '_data']); return d && ref && Math.abs(new Date(d) - new Date(ref)) <= min * 60000 ? num(s[k]) : null; };
+  const temp = val('temperatura_powietrza', 60), hum = val('wilgotnosc_wzgledna', 30);
   return {
     source: 'IMGW telemetria', station: s.nazwa_stacji, id: s.kod_stacji,
     lat: num(s.lat), lon: num(s.lon),
-    time: utc(s.wiatr_srednia_predkosc_data || s.wilgotnosc_wzgledna_data), // IMGW podaje UTC
-    hum: num(s.wilgotnosc_wzgledna), wind10: num(s.wiatr_srednia_predkosc),
-    gust10: num(s.wiatr_poryw_10min) ?? num(s.wiatr_predkosc_maksymalna),
-    dir10: num(s.wiatr_kierunek), precip10min: num(s.opad_10min)
+    time: ref, // IMGW podaje UTC
+    temp, hum, dew: dewPoint(temp, hum), wind10: num(s.wiatr_srednia_predkosc),
+    gust10: val('wiatr_poryw_10min', 30) ?? val('wiatr_predkosc_maksymalna', 30),
+    dir10: val('wiatr_kierunek', 30), precip10min: val('opad_10min', 30)
   };
 }
 
@@ -137,8 +143,50 @@ export function metarToObs(m) {
 // ---------- Dane zebrane przez GitHub Actions (gałąź `data`) ----------
 const rawBase = repo => `https://raw.githubusercontent.com/${repo}/data/`;
 
-export async function fetchCollectedLatest(repo) {
+// Z kluczem czytamy przez API (bez opóźnienia), bez klucza kopię z raw (do 5 min opóźnienia).
+export async function fetchCollectedLatest(repo, token) {
+  if (token) try {
+    return JSON.parse(await getText(`https://api.github.com/repos/${repo}/contents/latest.json?ref=data`, 15000, { Accept: 'application/vnd.github.raw+json', Authorization: `Bearer ${token}` }));
+  } catch { /* zapas: raw */ }
   return getJSON(rawBase(repo) + 'latest.json');
+}
+
+// Prośba o natychmiastowe zebranie danych (uruchamia workflow collect.yml; wymaga klucza z Contents: write).
+export async function requestCollect(repo, token) {
+  const r = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
+    method: 'POST', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event_type: 'collect' })
+  });
+  if (!r.ok) throw new Error(r.status === 401 ? 'klucz GitHub wygasł lub jest nieprawidłowy' : `GitHub HTTP ${r.status}`);
+}
+
+// ---------- METAR/TAF bezpośrednio, bez zbieracza ----------
+const MET = 'https://api.met.no/weatherapi/tafmetar/1.0/', ICAOS = AIRPORTS.map(a => a.icao).join(',');
+const lines = t => t.split('\n').map(l => l.trim()).filter(Boolean);
+export async function fetchMetars() {
+  const all = lines(await getText(`${MET}metar.txt?icao=${ICAOS}`)).map(l => metarItem(l)).filter(Boolean);
+  if (!all.length) throw new Error('brak depesz');
+  return newestMetars(all);
+}
+export async function fetchTafs() {
+  const by = new Map(); // depesze są od najstarszej
+  for (const l of lines(await getText(`${MET}taf.txt?icao=${ICAOS}`))) {
+    const raw = l.replace(/\s*=\s*$/, ''), id = /^(?:TAF\s+(?:AMD\s+|COR\s+)?)?([A-Z]{4})\s/.exec(raw);
+    if (id) by.set(id[1], { icaoId: id[1], rawTAF: raw });
+  }
+  return [...by.values()];
+}
+
+// Archiwum METAR (Iowa Environmental Mesonet) – działa dla dowolnego dnia, także sprzed uruchomienia zbieracza. Daty UTC YYYY-MM-DD włącznie.
+export async function fetchMetarHistory(icaos, from, to) {
+  const end = new Date(Date.parse(to + 'T00:00Z') + 864e5).toISOString().slice(0, 10);
+  const p = new URLSearchParams([...icaos.map(i => ['station', i]), ['data', 'metar'], ['tz', 'Etc/UTC'], ['format', 'onlycomma'], ['latlon', 'no'], ['report_type', '3'], ['report_type', '4']]);
+  for (const [n, d] of [['1', from], ['2', end]]) { const [y, m, dd] = d.split('-'); p.set('year' + n, y); p.set('month' + n, +m); p.set('day' + n, +dd); }
+  return parseMetarCsv(await getText('https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?' + p, 40000));
+}
+export function parseMetarCsv(txt) {
+  return lines(txt).map(l => /^([A-Z0-9]{3,4}),(\d{4}-\d\d-\d\d) (\d\d:\d\d),"?(.*?)"?$/.exec(l)).filter(Boolean)
+    .map(m => metarItem(m[4], new Date(), `${m[2]}T${m[3]}:00.000Z`)).filter(Boolean);
 }
 
 // Archiwum dnia: plik JSONL, jedna migawka na linię.

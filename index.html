@@ -22,6 +22,7 @@
   <button class="icon" id="refreshBtn" title="Odśwież">⟳</button>
 </header>
 <div class="offline hidden" id="offline">Brak połączenia – pokazuję ostatnie zapisane dane</div>
+<button class="offline hidden" id="update" style="border:0;width:100%;font:inherit;cursor:pointer">Jest nowa wersja aplikacji. Kliknij, aby ją wczytać.</button>
 <nav class="hubs" id="hubs"></nav>
 <nav class="tabs" id="tabs">
   <button data-tab="now" class="active">Teraz</button>
@@ -50,7 +51,7 @@
       </div>
     </div>
     <div class="card"><h3>Najbliższe 12 h</h3><div id="next12" class="strip"></div></div>
-    <div class="card"><h3>Pomiary bieżące</h3><div id="obs"></div><div class="muted small" id="obsNote"></div></div>
+    <div class="card"><h3>Pomiary bieżące</h3><p class="small muted" id="collectStatus"></p><div id="obs"></div><div class="muted small" id="obsNote"></div></div>
     <div class="card"><h3>TAF</h3><div id="taf" class="mono small"></div></div>
   </section>
 
@@ -64,7 +65,7 @@
   <section id="tab-hist" class="tab">
     <div class="card">
       <h3>Sprawdź warunki w przeszłości</h3>
-      <p class="muted small">Dla bieżącej lokalizacji. Dane modelowe z archiwum Open-Meteo + pomiary METAR/IMGW zebrane przez aplikację (od dnia uruchomienia zbieracza).</p>
+      <p class="muted small">Dla bieżącej lokalizacji. Dane modelowe z archiwum Open-Meteo, METAR z archiwum lotniskowego dla dowolnego dnia, IMGW i Piotrków od dnia uruchomienia zbieracza.</p>
       <div class="form">
         <label>Od <input type="datetime-local" id="hFrom"></label>
         <label>Do <input type="datetime-local" id="hTo"></label>
