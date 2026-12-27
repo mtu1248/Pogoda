@@ -1,6 +1,6 @@
 // Okna lotne i decyzja, o czym powiadomić. Czyste funkcje (bez DOM i sieci), używane przez collector/notify.mjs.
 // Czasy to napisy "RRRR-MM-DDTHH:mm" w czasie polskim, więc porównuje się je jak tekst.
-import { assess } from './assess.js';
+import { assess, obsWithProfile } from './assess.js';
 
 const TZ = 'Europe/Warsaw';
 const parts = new Intl.DateTimeFormat('sv-SE', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -35,8 +35,7 @@ export function rateHours(hours, obs, th, alt, nowMs) {
     const a = [assess(h, th, alt)];
     if (h.time === now) for (const o of obs) {
       if (!(o.dist <= 40) || !o.time || Math.abs(nowMs - Date.parse(o.time)) >= 90 * 60000) continue;
-      const k = o.wind10 != null && h.wind10 > 0.3 ? o.wind10 / h.wind10 : null;
-      a.push(assess(k == null ? o : { ...o, wind80: h.wind80 * k, wind120: h.wind120 * k }, th, alt));
+      a.push(assess(obsWithProfile(o, h), th, alt));
     }
     const level = Math.max(...a.map(x => x.level));
     return { time: h.time, level, why: level ? [...new Set(a.flatMap(x => x.reasons.filter(r => r.level === level).map(r => r.param)))] : [] };

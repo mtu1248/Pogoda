@@ -1,5 +1,5 @@
 // Pobieranie danych ze źródeł. Każda funkcja zwraca dane albo rzuca błąd – UI pokazuje, co się nie udało.
-import { OM_HOURLY, AIRPORTS, IMGW_SYNOP, EPPT } from './config.js';
+import { OM_HOURLY, AIRPORTS, EPPT } from './config.js';
 import { nearest, haversine } from './assess.js';
 import { metarItem, newestMetars } from './metar.js';
 
@@ -102,21 +102,15 @@ export function meteoToObs(s) {
   };
 }
 
-export async function fetchImgwSynop(lat, lon, n = 2) {
-  const st = nearest(IMGW_SYNOP, lat, lon, n);
-  const all = await Promise.allSettled(st.map(s => getJSON(`https://danepubliczne.imgw.pl/api/data/synop/id/${s.id}`)));
-  return all.map((r, i) => r.status === 'fulfilled' && synopMatches(st[i], r.value?.stacja) ? { ...synopToObs(r.value), dist: st[i].dist } : null).filter(Boolean);
-}
+// Pełne listy stacji: jedno pobranie wystarcza dla wszystkich lokalizacji.
+export const fetchImgwSynop = () => getJSON('https://danepubliczne.imgw.pl/api/data/synop');
+export const fetchImgwMeteo = () => getJSON('https://danepubliczne.imgw.pl/api/data/meteo');
 
 // Z telemetrii: n najbliższych stacji z wiatrem i do 2 najbliższych stacji opadowych (≤ 25 km), tylko świeże (≤ 90 min względem `now`).
 export function pickMeteo(list, lat, lon, n = 2, now = Date.now()) {
   const near = list.map(meteoToObs).filter(o => o.lat != null && o.time && Math.abs(now - new Date(o.time)) < 90 * 60000)
     .map(o => ({ ...o, dist: haversine(lat, lon, o.lat, o.lon) })).sort((a, b) => a.dist - b.dist);
   return [...near.filter(o => !o.rainOnly).slice(0, n), ...near.filter(o => o.rainOnly && o.precip10min != null && o.dist <= 25).slice(0, 2)];
-}
-
-export async function fetchImgwMeteo(lat, lon, n = 2) {
-  return pickMeteo(await getJSON('https://danepubliczne.imgw.pl/api/data/meteo'), lat, lon, n);
 }
 
 // ---------- METAR ----------

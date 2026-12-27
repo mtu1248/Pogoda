@@ -143,6 +143,16 @@ export function fmtVis(m) {
   return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m) + ' m';
 }
 
+// Pomiar przy ziemi + kształt profilu z modelu -> wiatr na 80/120 m.
+export function obsWithProfile(o, mh) {
+  const r = { ...o };
+  if (o.wind10 != null && mh && mh.wind10 > 0.3) {
+    r.wind80 = o.wind10 * (mh.wind80 / mh.wind10);
+    r.wind120 = o.wind10 * (mh.wind120 / mh.wind10);
+  }
+  return r;
+}
+
 // Zamiana odpowiedzi Open-Meteo na tablicę godzin.
 export function omToHours(om) {
   const h = om.hourly; if (!h || !h.time) return [];
@@ -155,18 +165,6 @@ export function omToHours(om) {
     dir10: h.wind_direction_10m?.[i], dir120: h.wind_direction_120m?.[i],
     gust10: h.wind_gusts_10m?.[i], isDay: h.is_day?.[i]
   }));
-}
-
-// Podsumowanie okresu (np. raport pilota).
-export function summarize(hours, th, alt) {
-  const res = hours.map(h => ({ ...h, a: assess(h, th, alt) }));
-  const cnt = [0, 0, 0];
-  const why = {};
-  for (const r of res) {
-    cnt[r.a.level]++;
-    for (const x of r.a.reasons) if (x.level === r.a.level && x.level > 0) why[x.param] = (why[x.param] || 0) + 1;
-  }
-  return { res, cnt, why, worst: Math.max(0, ...res.map(r => r.a.level)) };
 }
 
 export function haversine(lat1, lon1, lat2, lon2) {
