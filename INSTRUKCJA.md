@@ -7,7 +7,7 @@
 4. Przeciągnij całą zawartość folderu `pogoda-app` (pliki i foldery, łącznie z `.github`). Kliknij **Commit changes**.
    - Folder `.github` jest ukryty w Finderze: naciśnij Cmd+Shift+. żeby go zobaczyć.
 5. Settings → Pages → Source: **Deploy from a branch**, Branch: **main**, folder **/ (root)** → Save.
-6. Po 1–2 min aplikacja jest pod adresem: https://mtu1248.github.io/pogoda/
+6. Po 1–2 min aplikacja jest pod adresem: https://mtu1248.github.io/Pogoda/ (wielkie P)
 
 ## 2. Włączenie zbierania danych (METAR, IMGW, Piotrków)
 1. W repo: zakładka **Actions** → jeśli trzeba, kliknij **I understand… enable**.

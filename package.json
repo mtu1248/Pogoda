@@ -1,2 +1,2 @@
-{ "name": "pogoda-bsp", "version": "2.1.0", "private": true, "type": "module",
+{ "name": "pogoda-bsp", "version": "2.1.1", "private": true, "type": "module",
   "scripts": { "test": "node test/assess.test.mjs && node test/data.test.mjs", "start": "python3 -m http.server 8080" } }

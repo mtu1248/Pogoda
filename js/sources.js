@@ -74,11 +74,13 @@ export function synopToObs(s) {
   };
 }
 
+const utc = t => t ? t.replace(' ', 'T') + 'Z' : null;
+
 export function meteoToObs(s) {
   return {
     source: 'IMGW telemetria', station: s.nazwa_stacji, id: s.kod_stacji,
     lat: num(s.lat), lon: num(s.lon),
-    time: s.wiatr_srednia_predkosc_data || s.wilgotnosc_wzgledna_data || null,
+    time: utc(s.wiatr_srednia_predkosc_data || s.wilgotnosc_wzgledna_data), // IMGW podaje UTC
     hum: num(s.wilgotnosc_wzgledna), wind10: num(s.wiatr_srednia_predkosc),
     gust10: num(s.wiatr_poryw_10min) ?? num(s.wiatr_predkosc_maksymalna),
     dir10: num(s.wiatr_kierunek), precip10min: num(s.opad_10min)

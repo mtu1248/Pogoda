@@ -1,5 +1,5 @@
 // Konfiguracja domyślna. Wszystko, co użytkownik zmienia, ląduje w localStorage (store.js).
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '2.1.1';
 
 // Progi oceny. warn = WARUNKOWO, nogo = NIELOTNE.
 export const DEFAULT_THRESHOLDS = {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { parsePiotrkow, metarTime } from '../collector/piotrkow.mjs';
-import { piotrkowToObs, piotrkowNear } from '../js/sources.js';
+import { piotrkowToObs, piotrkowNear, meteoToObs } from '../js/sources.js';
 import { spreadState, assess } from '../js/assess.js';
 import { cleanThresholds, decide } from '../js/sync.js';
 import { DEFAULT_THRESHOLDS as TH } from '../js/config.js';
@@ -44,3 +44,4 @@ ok('synchronizacja: decyzje', () => {
   assert.equal(decide(r, { updated: '2026-03', pending: true, hasToken: false }), 'none');
   assert.equal(decide(r, { updated: '2026-02' }), 'none');
 });
+ok('IMGW telemetria: czas UTC', () => assert.equal(new Date(meteoToObs({ wiatr_srednia_predkosc_data: '2026-12-27 12:00:00' }).time).toISOString(), '2026-12-27T12:00:00.000Z'));
