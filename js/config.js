@@ -1,5 +1,5 @@
 // Konfiguracja domyślna. Wszystko, co użytkownik zmienia, ląduje w localStorage (store.js).
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '2.1.0';
 
 // Progi oceny. warn = WARUNKOWO, nogo = NIELOTNE.
 export const DEFAULT_THRESHOLDS = {
@@ -42,6 +42,9 @@ export const AIRPORTS = [
   ['EPLB','Lublin',51.240,22.714],['EPRZ','Rzeszów',50.110,22.019],
   ['EPSY','Olsztyn-Mazury',53.482,20.938],['EPMI','Mirosławiec',53.395,16.083]
 ].map(([icao, name, lat, lon]) => ({ icao, name, lat, lon }));
+
+// Stacja lotniska Piotrków (Aviomet MetNet) – odczyt przez zbieracz, pokazywana do maxKm od miejsca lotu.
+export const EPPT = { icao: 'EPPT', name: 'Lotnisko Piotrków', lat: 51.383, lon: 19.688, maxKm: 50 };
 
 // Stacje synoptyczne IMGW (id_stacji z API synop; współrzędne przybliżone – tylko do wyboru najbliższej).
 export const IMGW_SYNOP = [

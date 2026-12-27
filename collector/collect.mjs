@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parsePiotrkow } from './piotrkow.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cfg = JSON.parse(fs.readFileSync(path.join(here, 'stations.json'), 'utf8'));
@@ -36,11 +37,7 @@ await Promise.all([
   get('https://danepubliczne.imgw.pl/api/data/meteo').then(a => {
     snap.meteo = a.filter(s => s.lat && s.lon && nearPoints(s.lat, s.lon));
   }).catch(e => snap.errors.meteo = e.message),
-  cfg.piotrkowUrl ? get(cfg.piotrkowUrl, 'text', 15000).then(html => {
-    // Do czasu napisania parsera zapisujemy czysty tekst strony (bez znaczników).
-    const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
-    snap.piotrkow = { t: snap.t, text: text.slice(0, 3000) };
-  }).catch(e => snap.piotrkow = { t: snap.t, error: e.message }) : null
+  cfg.piotrkowUrl ? get(cfg.piotrkowUrl, 'text', 15000).then(html => { snap.piotrkow = parsePiotrkow(html); }).catch(e => snap.piotrkow = { t: snap.t, error: e.message }) : null
 ]);
 
 if (!Object.keys(snap.errors).length) delete snap.errors;

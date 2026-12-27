@@ -74,3 +74,14 @@ dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);co
 footer{padding:12px 16px 24px;text-align:center}
 .leaflet-container{background:#dbe4ee}
 @media (max-width:500px){.brand{display:none}}
+
+/* T–Td */
+.spread{display:flex;align-items:center;gap:14px;margin-top:12px;padding:10px 14px;border-radius:12px;border-left:6px solid var(--go);background:var(--go-bg)}
+.spread.sp1{border-color:var(--warn);background:var(--warn-bg)}.spread.sp2{border-color:var(--nogo);background:var(--nogo-bg)}
+.spv{text-align:center}.spv span{display:block;font-size:13px;font-weight:700}.spv b{font-size:36px;line-height:1;white-space:nowrap}
+.spi{display:flex;flex-direction:column;gap:3px;font-size:14px}.spi strong{font-size:17px}
+.sc1{color:var(--warn);font-weight:700}.sc2{color:var(--nogo);font-weight:700}
+.alarm{background:#dc2626!important;color:#fff!important;font-weight:800;border-radius:4px}
+.spread.alarm{border-color:#7f1d1d;border-radius:12px;font-weight:400;animation:glow 1.2s ease-in-out infinite alternate}
+@keyframes glow{from{box-shadow:0 0 4px #dc2626}to{box-shadow:0 0 22px 5px #ef4444}}
+@media (prefers-reduced-motion:reduce){.spread.alarm{animation:none;box-shadow:0 0 14px 3px #ef4444}}

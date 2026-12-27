@@ -1,5 +1,5 @@
 // Pobieranie danych ze źródeł. Każda funkcja zwraca dane albo rzuca błąd – UI pokazuje, co się nie udało.
-import { OM_HOURLY, AIRPORTS, IMGW_SYNOP } from './config.js';
+import { OM_HOURLY, AIRPORTS, IMGW_SYNOP, EPPT } from './config.js';
 import { nearest, haversine } from './assess.js';
 
 const TZ = 'Europe/Warsaw';
@@ -144,6 +144,28 @@ export async function fetchCollectedDay(repo, ymd) {
   const [y, m] = ymd.split('-');
   const txt = await getText(`${rawBase(repo)}archive/${y}/${m}/${ymd}.jsonl`);
   return txt.split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+}
+
+// Stacja lotniska Piotrków. Wiatr = średnia 10-min; poryw tylko z METAR albo gdy chwilowy wyraźnie przekracza średnią.
+// Gdy depesza na stacji jest starsza niż 90 min, stacja stoi: podajemy czas depeszy, więc pomiar nie wejdzie do oceny.
+export function piotrkowToObs(p) {
+  if (!p || p.error || (p.temp == null && p.avg10?.kt == null && p.avg2?.kt == null)) return null; // także stare migawki z samym tekstem
+  const w = p.avg10?.kt != null ? p.avg10 : p.avg2 || {};
+  const inst = p.inst?.kt ?? null, g = /\d{2}G(\d{2,3})KT/.exec(p.raw || '');
+  const gust = g ? Number(g[1]) : inst != null && w.kt != null && inst > w.kt * 1.4 ? inst : null;
+  const stale = p.metarT && new Date(p.t) - new Date(p.metarT) > 90 * 60000;
+  const m = parseMetarRaw(p.raw);
+  return {
+    source: 'Lotnisko', station: EPPT.icao, name: 'Piotrków', lat: EPPT.lat, lon: EPPT.lon,
+    time: stale ? p.metarT : p.t, temp: p.temp, dew: p.dew,
+    wind10: w.kt != null ? w.kt * KT : null, dir10: w.dir ?? null, gust10: gust != null ? gust * KT : null,
+    pressure: p.qnh, vis: m.vis, code: m.code, ceiling: m.ceiling, wx: m.wx, raw: p.raw
+  };
+}
+
+export function piotrkowNear(snap, lat, lon) {
+  const o = piotrkowToObs(snap?.piotrkow), dist = haversine(lat, lon, EPPT.lat, EPPT.lon);
+  return o && dist <= EPPT.maxKm ? [{ ...o, dist }] : [];
 }
 
 // Najbliższe METAR-y z pakietu zebranego przez Actions.

@@ -1,7 +1,8 @@
-import { APP_VERSION, AIRPORTS, DEFAULT_THRESHOLDS, IMGW_ATTRIBUTION, IMGW_SYNOP } from './config.js';
-import { assess, omToHours, windProfile, summarize, LEVEL_NAME, WMO_PL, fmtVis, nearest, haversine } from './assess.js';
+import { APP_VERSION, AIRPORTS, EPPT, DEFAULT_THRESHOLDS, IMGW_ATTRIBUTION, IMGW_SYNOP } from './config.js';
+import { assess, spreadState, omToHours, windProfile, summarize, LEVEL_NAME, WMO_PL, fmtVis, nearest, haversine } from './assess.js';
 import * as src from './sources.js';
 import * as store from './store.js';
+import * as sync from './sync.js';
 
 const $ = id => document.getElementById(id);
 const TZ = 'Europe/Warsaw';
@@ -27,6 +28,7 @@ function initMap() {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
   for (const a of AIRPORTS)
     L.circleMarker([a.lat, a.lon], { radius: 4, color: '#2563eb', weight: 1, fillOpacity: .6 }).bindTooltip(`${a.icao} ${a.name}`).addTo(map);
+  L.circleMarker([EPPT.lat, EPPT.lon], { radius: 5, color: '#7c3aed', weight: 1, fillOpacity: .7 }).bindTooltip(`${EPPT.icao} ${EPPT.name} – stacja pogodowa`).addTo(map);
   hubLayer = L.layerGroup().addTo(map);
   map.on('click', e => setLoc({ name: `Punkt ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`, lat: e.latlng.lat, lon: e.latlng.lng }));
 }
@@ -65,7 +67,8 @@ async function load() {
     src.fetchForecast(lat, lon, S.settings.model),
     src.fetchCollectedLatest(S.settings.repo),
     src.fetchImgwSynop(lat, lon, 2),
-    src.fetchImgwMeteo(lat, lon, 2)
+    src.fetchImgwMeteo(lat, lon, 2),
+    syncThresholds()
   ]);
   const errs = [];
   if (fc.status === 'fulfilled') {
@@ -82,7 +85,7 @@ async function load() {
   if (!S.latest) errs.push('zbieracz METAR (GitHub): brak danych – sprawdź repo w Ustawieniach');
 
   // Pomiary: METAR z GitHuba, IMGW bezpośrednio (z GitHuba jako zapas)
-  const obs = [...src.nearestMetars(S.latest, lat, lon, 3)];
+  const obs = [...src.piotrkowNear(S.latest, lat, lon), ...src.nearestMetars(S.latest, lat, lon, 3)];
   if (synop.status === 'fulfilled' && synop.value.length) obs.push(...synop.value);
   else if (S.latest?.synop) obs.push(...nearestFrom(S.latest.synop.map(src.synopToObs), lat, lon, 2));
   if (meteo.status === 'fulfilled' && meteo.value.length) obs.push(...meteo.value);
@@ -109,7 +112,8 @@ async function loadHubs() {
       const fc = h.id === S.loc.id ? null : await src.fetchForecast(h.lat, h.lon, S.settings.model);
       const hours = fc ? omToHours(fc) : S.hours;
       const cur = currentHour(hours);
-      if (cur) S.hubLv[h.id] = assess(cur, S.settings.thresholds, S.settings.altitude).level;
+      const obs = fc ? [...src.piotrkowNear(S.latest, h.lat, h.lon), ...src.nearestMetars(S.latest, h.lat, h.lon, 3)] : S.obs;
+      if (cur) S.hubLv[h.id] = Math.max(...[cur, ...freshObs(obs).map(o => obsWithProfile(o, cur))].map(w => assess(w, S.settings.thresholds, S.settings.altitude).level));
     } catch { /* pomijamy */ }
   }
   drawHubs();
@@ -117,6 +121,9 @@ async function loadHubs() {
 
 const currentHour = hours => { const k = hourKey(warsaw()); return hours.find(h => hourKey(h.time) === k); };
 const futureHours = (n = 72) => { const k = hourKey(warsaw()); const i = S.hours.findIndex(h => hourKey(h.time) === k); return i < 0 ? [] : S.hours.slice(i, i + n); };
+
+// Pomiary liczone do werdyktu: ≤ 40 km i nie starsze niż 90 min.
+const freshObs = obs => obs.filter(o => o.dist <= 40 && o.time && Date.now() - new Date(o.time) < 90 * 60000);
 
 // Pomiar przy ziemi + kształt profilu z modelu -> wiatr na 80/120 m.
 function obsWithProfile(o, mh) {
@@ -131,6 +138,21 @@ function obsWithProfile(o, mh) {
 // ---------- render ----------
 function renderAll() { renderNow(); renderForecast(); drawHubs(); }
 
+// Kafel T–Td: najgorszy przypadek z modelu i świeżych pomiarów (alarm > ocena > najmniejsza różnica).
+function spreadTile(cur, fresh, th) {
+  const all = [{ n: 'model', temp: cur.temp, dew: cur.dew }, ...fresh.map(o => ({ n: `${o.station}, pomiar`, temp: o.temp, dew: o.dew }))]
+    .map(x => ({ ...x, s: spreadState(x.temp, x.dew, th) })).filter(x => x.s)
+    .sort((a, b) => b.s.alarm - a.s.alarm || b.s.level - a.s.level || a.s.spread - b.s.spread);
+  if (!all.length) return '';
+  const [w, ...rest] = all;
+  return `<div class="spread ${w.s.alarm ? 'alarm' : 'sp' + w.s.level}" ${w.s.alarm ? 'role="alert"' : ''}>
+    <div class="spv"><span>T–Td</span><b>${f1(w.s.spread)}°</b></div>
+    <div class="spi"><strong>${esc(w.s.label)}</strong>
+      <span>temperatura <b>${f1(w.temp)}°</b> · punkt rosy <b>${f1(w.dew)}°</b> (${esc(w.n)})</span>
+      ${rest.length ? `<span class="small">${rest.map(x => `${esc(x.n)}: ${f1(x.s.spread)}°`).join(' · ')}</span>` : ''}</div></div>`;
+}
+const spreadCell = (t, d) => { const s = spreadState(t, d, S.settings.thresholds); return s ? `<td class="${s.alarm ? 'alarm' : 'sc' + s.level}">${f1(s.spread)}</td>` : '<td>–</td>'; };
+
 function renderNow() {
   const th = S.settings.thresholds, alt = S.settings.altitude;
   const cur = currentHour(S.hours);
@@ -139,7 +161,7 @@ function renderNow() {
 
   // werdykt łączny: model + najbliższe pomiary (≤ 40 km, świeże ≤ 90 min)
   const a = assess(cur, th, alt);
-  const fresh = S.obs.filter(o => o.dist <= 40 && o.time && Date.now() - new Date(o.time) < 90 * 60000);
+  const fresh = freshObs(S.obs);
   const obsA = fresh.map(o => ({ o, a: assess(obsWithProfile(o, cur), th, alt) }));
   const worstObs = obsA.reduce((m, x) => Math.max(m, x.a.level), 0);
   const level = Math.max(a.level, worstObs);
@@ -150,14 +172,13 @@ function renderNow() {
   $('nowCard').innerHTML = `
     <div class="big lv${level}">${LEVEL_NAME[level]}</div>
     <span class="muted small">&nbsp; ${hh(cur.time)}, do ${alt} m · ${esc(WMO_PL[cur.code] || '')}</span>
+    ${spreadTile(cur, fresh, th)}
     <ul class="reasons">${a.reasons.map(r => `<li class="${r.level ? 'c' + r.level : 'muted'}">${esc(r.text)} <span class="muted small">(model)</span></li>`).join('')}
       ${obsReasons.map(t => `<li class="c2">${esc(t)} <span class="muted small">(pomiar)</span></li>`).join('')}
       ${!a.reasons.length && !obsReasons.length ? '<li class="c0">brak ograniczeń</li>' : ''}</ul>
     <div class="kv">
       <div><b>${f1(a.wind)}</b><span>wiatr maks. 0–${alt} m [m/s]</span></div>
       <div><b>${f1(a.gust)}</b><span>porywy [m/s]</span></div>
-      <div><b>${f1(cur.temp)}°</b><span>temperatura</span></div>
-      <div><b>${f1(cur.dew)}°</b><span>punkt rosy (T–Td ${f1(cur.temp - cur.dew)})</span></div>
       <div><b>${f0(cur.hum)}%</b><span>wilgotność</span></div>
       <div><b>${f1(cur.precip)}</b><span>opad mm/h (${f0(cur.precipProb)}%)</span></div>
       <div><b>${cur.vis != null ? fmtVis(cur.vis) : '–'}</b><span>widzialność</span></div>
@@ -179,23 +200,23 @@ function renderNow() {
   // 12 h
   $('next12').innerHTML = futureHours(12).map(h => {
     const x = assess(h, th, alt);
-    return `<div class="bg${x.level}" title="${esc(x.reasons.map(r => r.text).join('\n'))}"><b>${hh(h.time)}</b><br>${f1(x.wind)}<br>${f0(h.temp)}°</div>`;
+    return `<div class="bg${x.level}" title="${esc(x.reasons.map(r => r.text).join('\n'))}"><b>${hh(h.time)}</b><br>${f1(x.wind)}<br>${f0(h.temp)}°${spreadState(h.temp, h.dew, th)?.alarm ? '<br><span class="alarm">T–Td</span>' : ''}</div>`;
   }).join('');
 
   // pomiary
   const rows = S.obs.map(o => {
     const x = assess(obsWithProfile(o, cur), th, alt);
     return `<tr><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}${o.name && o.name !== o.station ? ' ' + esc(o.name) : ''}</td><td>${f0(o.dist)} km</td>
-      <td>${o.time ? ago(o.time) : '–'}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td><td>${f0(o.hum)}</td>
+      <td>${o.time ? ago(o.time) : '–'}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew)}<td>${f0(o.hum)}</td>
       <td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td>
       <td class="l">${esc((o.wx || []).join(' '))}</td><td>${pill(x.level)}</td></tr>`;
   }).join('');
-  $('obs').innerHTML = rows ? `<div class="scroll"><table class="tbl"><tr><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>Czas</th><th>T °C</th><th>Td °C</th><th>RH %</th><th>Wiatr</th><th>Poryw</th><th>Widz.</th><th>Zjawiska</th><th>Ocena</th></tr>${rows}</table></div>` : '<p class="muted">Brak pomiarów.</p>';
+  $('obs').innerHTML = rows ? `<div class="scroll"><table class="tbl"><tr><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>Czas</th><th>T °C</th><th>Td °C</th><th>T–Td</th><th>RH %</th><th>Wiatr</th><th>Poryw</th><th>Widz.</th><th>Zjawiska</th><th>Ocena</th></tr>${rows}</table></div>` : '<p class="muted">Brak pomiarów.</p>';
   const metarRaw = S.obs.filter(o => o.raw).map(o => esc(o.raw)).join('<br>');
-  const pk = S.latest?.piotrkow;
-  const pkNear = haversine(S.loc.lat, S.loc.lon, 51.38, 19.688) < 30;
+  const pkNear = haversine(S.loc.lat, S.loc.lon, EPPT.lat, EPPT.lon) <= EPPT.maxKm;
+  const pkMissing = pkNear && S.latest && !S.obs.some(o => o.station === EPPT.icao);
   $('obsNote').innerHTML = (metarRaw ? `<div class="mono">${metarRaw}</div>` : '') +
-    (pkNear && pk ? `<p><b>Stacja lotniska Piotrków</b> (${ago(pk.t)}): <span class="mono">${esc(pk.text || pk.error || '').slice(0, 400)}</span></p>` : '') +
+    (pkMissing ? `<p class="c1">Stacja lotniska Piotrków: brak pomiarów${S.latest.piotrkow?.error ? ' (' + esc(S.latest.piotrkow.error) + ')' : ''}.</p>` : '') +
     `<p>Wiatr w m/s. Ocena pomiaru: wiatr przy ziemi przeskalowany kształtem profilu z modelu. ${IMGW_ATTRIBUTION}.` +
     (S.latest ? ` METAR/TAF zebrane ${ago(S.latest.t)}.` : '') + '</p>' +
     (S.errs.length ? `<p class="c1">Nie udało się: ${esc(S.errs.join('; '))}</p>` : '');
@@ -221,7 +242,7 @@ function renderForecast() {
     const d = h.time.slice(0, 10);
     if (d !== day) { day = d; html += `<tr class="day"><td colspan="15">${dayLabel(h.time)}</td></tr>`; }
     html += `<tr class="bg${h.a.level}"><td>${hh(h.time)}</td><td>${pill(h.a.level)}</td><td>${f1(h.wind10)}</td><td>${f1(h.wind80)}</td><td>${f1(h.wind120)}</td>
-      <td>${f1(h.gust10)}</td><td>${f0(h.dir10)}°</td><td>${f1(h.temp)}</td><td>${f1(h.dew)}</td><td>${f1(h.temp - h.dew)}</td><td>${f0(h.hum)}</td>
+      <td>${f1(h.gust10)}</td><td>${f0(h.dir10)}°</td><td>${f1(h.temp)}</td><td>${f1(h.dew)}</td>${spreadCell(h.temp, h.dew)}<td>${f0(h.hum)}</td>
       <td>${f1(h.precip)}</td><td>${f0(h.precipProb)}</td><td>${h.vis != null ? fmtVis(h.vis) : '–'}</td>
       <td class="l">${esc(WMO_PL[h.code] || '')}${h.a.reasons.filter(r => r.level > 0).length ? ' · ' + esc(h.a.reasons.filter(r => r.level > 0).map(r => r.param).join(', ')) : ''}</td></tr>`;
   }
@@ -263,7 +284,7 @@ async function runHistory() {
     .flatMap(r => r.status === 'fulfilled' ? r.value : []);
   const seen = new Set(), obs = [];
   for (const sn of snaps) {
-    const list = [...src.nearestMetars(sn, lat, lon, 2),
+    const list = [...src.piotrkowNear(sn, lat, lon), ...src.nearestMetars(sn, lat, lon, 2),
       ...nearestFrom((sn.synop || []).map(src.synopToObs), lat, lon, 1),
       ...nearestFrom((sn.meteo || []).map(src.meteoToObs), lat, lon, 1)];
     for (const o of list) {
@@ -300,10 +321,10 @@ async function runHistory() {
       <p><b>${esc(concl)}</b></p>
       <div class="form"><button class="primary" id="hSave">Zapisz jako weryfikację raportu pilota</button><button class="ghost" id="hCsv">CSV godzinowe</button></div>
     </div>
-    ${model ? `<div class="card scroll"><h3>Model godzinowo</h3><table class="tbl"><tr><th>Godz.</th><th>Ocena</th><th>Wiatr 0–${alt} m</th><th>Poryw</th><th>T</th><th>Td</th><th>RH</th><th>Opad</th><th>Widz.</th><th>Przyczyny</th></tr>
-      ${model.res.map(h => `<tr class="bg${h.a.level}"><td>${dayLabel(h.time)} ${hh(h.time)}</td><td>${pill(h.a.level)}</td><td>${f1(h.a.wind)}</td><td>${f1(h.a.gust)}</td><td>${f1(h.temp)}</td><td>${f1(h.dew)}</td><td>${f0(h.hum)}</td><td>${f1(h.precip)}</td><td>${h.vis != null ? fmtVis(h.vis) : '–'}</td><td class="l">${esc(h.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}</td></tr>`).join('')}</table></div>` : ''}
-    ${obs.length ? `<div class="card scroll"><h3>Pomiary z archiwum</h3><table class="tbl"><tr><th>Czas</th><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>T</th><th>Td</th><th>Wiatr</th><th>Poryw</th><th>Widz.</th><th>Ocena</th><th>Przyczyny / METAR</th></tr>
-      ${obs.map(o => `<tr class="bg${o.a.level}"><td>${o.lt.replace('T', ' ')}</td><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}</td><td>${f0(o.dist)}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td><td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td><td>${pill(o.a.level)}</td><td class="l small">${esc(o.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}${o.raw ? '<br><span class="mono">' + esc(o.raw) + '</span>' : ''}</td></tr>`).join('')}</table></div>` : ''}`;
+    ${model ? `<div class="card scroll"><h3>Model godzinowo</h3><table class="tbl"><tr><th>Godz.</th><th>Ocena</th><th>Wiatr 0–${alt} m</th><th>Poryw</th><th>T</th><th>Td</th><th>T–Td</th><th>RH</th><th>Opad</th><th>Widz.</th><th>Przyczyny</th></tr>
+      ${model.res.map(h => `<tr class="bg${h.a.level}"><td>${dayLabel(h.time)} ${hh(h.time)}</td><td>${pill(h.a.level)}</td><td>${f1(h.a.wind)}</td><td>${f1(h.a.gust)}</td><td>${f1(h.temp)}</td><td>${f1(h.dew)}</td>${spreadCell(h.temp, h.dew)}<td>${f0(h.hum)}</td><td>${f1(h.precip)}</td><td>${h.vis != null ? fmtVis(h.vis) : '–'}</td><td class="l">${esc(h.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}</td></tr>`).join('')}</table></div>` : ''}
+    ${obs.length ? `<div class="card scroll"><h3>Pomiary z archiwum</h3><table class="tbl"><tr><th>Czas</th><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>T</th><th>Td</th><th>T–Td</th><th>Wiatr</th><th>Poryw</th><th>Widz.</th><th>Ocena</th><th>Przyczyny / METAR</th></tr>
+      ${obs.map(o => `<tr class="bg${o.a.level}"><td>${o.lt.replace('T', ' ')}</td><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}</td><td>${f0(o.dist)}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew)}<td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td><td>${pill(o.a.level)}</td><td class="l small">${esc(o.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}${o.raw ? '<br><span class="mono">' + esc(o.raw) + '</span>' : ''}</td></tr>`).join('')}</table></div>` : ''}`;
   $('hSave').onclick = () => $('repDlg').showModal();
   $('hCsv').onclick = () => model && store.download(`historia_${from.slice(0, 10)}.csv`, store.toCSV(model.res.map(h => ({
     czas: h.time, ocena: LEVEL_NAME[h.a.level], wiatr_warstwa: f1(h.a.wind), poryw: f1(h.a.gust), wiatr10: h.wind10, wiatr80: h.wind80, wiatr120: h.wind120,
@@ -342,11 +363,60 @@ const TH_LABELS = {
   humWarn: 'Wilgotność – WARUNKOWO od [%]', humNogo: 'Wilgotność – NIELOTNE od [%]', visWarn: 'Widzialność – WARUNKOWO < [m]', visNogo: 'Widzialność – NIELOTNE < [m]',
   nightIsWarn: 'Noc = WARUNKOWO'
 };
-function renderSettings() {
+// ---------- wspólne progi (settings.json na gałęzi data) ----------
+let thDirty = false, syncBusy = null;
+const syncMsg = (text, cls = 'muted') => { $('thStatus').textContent = text; $('thStatus').className = 'small ' + cls; };
+const when = iso => new Date(iso).toLocaleString('pl-PL', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+// Jedno wykonanie naraz: kolejne wywołania czekają na poprzednie, żeby starszy zapis nie nadpisał nowszego.
+function syncThresholds() { return syncBusy = (syncBusy || Promise.resolve()).then(doSync); }
+async function doSync() {
+  const repo = S.settings.repo, token = store.getToken(), start = store.getSync();
+  try {
+    const { data } = await sync.pull(repo, token);
+    const now = store.getSync();
+    const what = sync.decide(data, { ...now, hasToken: !!token });
+    if (what === 'adopt') {
+      S.settings.thresholds = data.thresholds; store.saveSettings(S.settings);
+      store.saveSync({ updated: data.updated, pending: false });
+      if (!thDirty) renderThresholds();
+      if (S.hours.length) { renderAll(); loadHubs(); }
+    } else if (what === 'push') {
+      await sync.push(repo, token, S.settings.thresholds, now.updated);
+      if (store.getSync().updated === now.updated) store.saveSync({ ...now, pending: false });
+    }
+    const s = store.getSync();
+    if (s.pending) syncMsg('Zapisane tylko w tej przeglądarce. Aby zapisywać dla wszystkich komputerów, połącz GitHub poniżej.', 'c1');
+    else if (s.updated) syncMsg(`Progi wspólne dla wszystkich urządzeń, ostatnia zmiana ${when(s.updated)}.`, 'c0');
+    else syncMsg('Nikt jeszcze nie zapisał wspólnych progów.');
+    return true;
+  } catch (e) {
+    S.syncErr = e;
+    if (start.pending) syncMsg(`Zapisane w tej przeglądarce, ale nie wysłane: ${e.message}. Spróbuję ponownie przy odświeżeniu.`, 'c2');
+    else syncMsg(`Nie udało się sprawdzić wspólnych progów: ${e.message}.`, 'c1');
+    return false;
+  }
+}
+function saveThresholds(t) {
+  S.settings.thresholds = t; store.saveSettings(S.settings); thDirty = false;
+  store.saveSync({ updated: new Date().toISOString(), pending: true });
+  syncMsg('Zapisuję…'); renderAll(); loadHubs();
+  return syncThresholds();
+}
+function renderToken() {
+  const on = !!store.getToken();
+  $('ghOff').classList.toggle('hidden', on); $('ghOn').classList.toggle('hidden', !on);
+}
+
+function renderThresholds() {
   const t = S.settings.thresholds;
   $('thForm').innerHTML = Object.keys(DEFAULT_THRESHOLDS).map(k => typeof DEFAULT_THRESHOLDS[k] === 'boolean'
     ? `<label>${TH_LABELS[k]}<select data-th="${k}"><option value="false">nie</option><option value="true" ${t[k] ? 'selected' : ''}>tak</option></select></label>`
     : `<label>${TH_LABELS[k]}<input type="number" step="any" data-th="${k}" value="${t[k]}"></label>`).join('');
+  thDirty = false;
+}
+function renderSettings() {
+  renderToken();
   $('model').value = S.settings.model || 'best_match';
   $('repo').value = S.settings.repo;
   $('theme').value = store.getTheme();
@@ -399,10 +469,30 @@ $('hGo').onclick = runHistory;
 $('rSave').onclick = e => { if (!$('rPilot').value) { e.preventDefault(); $('rPilot').focus(); return; } saveReport(); };
 $('repCsv').onclick = async () => store.download('raporty_pilotow.csv', store.toCSV(await store.listReports()));
 $('thSave').onclick = () => {
-  document.querySelectorAll('[data-th]').forEach(i => { const k = i.dataset.th; S.settings.thresholds[k] = i.tagName === 'SELECT' ? i.value === 'true' : +i.value; });
-  store.saveSettings(S.settings); renderAll(); loadHubs();
+  const t = {};
+  for (const i of document.querySelectorAll('[data-th]')) {
+    if (i.tagName !== 'SELECT' && (i.value.trim() === '' || !Number.isFinite(+i.value))) { syncMsg(`Nie zapisano. Wpisz liczbę w polu: ${TH_LABELS[i.dataset.th]}`, 'c2'); i.focus(); return; }
+    t[i.dataset.th] = i.tagName === 'SELECT' ? i.value === 'true' : +i.value;
+  }
+  saveThresholds(t);
 };
-$('thReset').onclick = () => { S.settings.thresholds = { ...DEFAULT_THRESHOLDS }; store.saveSettings(S.settings); renderSettings(); renderAll(); };
+$('thForm').oninput = () => { thDirty = true; };
+$('ghConnect').onclick = async () => {
+  const token = $('ghToken').value.trim(); if (!token) { $('ghToken').focus(); return; }
+  $('ghMsg').textContent = 'Sprawdzam klucz…'; $('ghMsg').className = 'small muted';
+  try {
+    // Najpierw weź istniejące wspólne progi, potem próbny zapis potwierdza prawa klucza.
+    store.saveToken(token);
+    if (!await syncThresholds()) throw S.syncErr;
+    const s = store.getSync(), updated = s.updated || new Date().toISOString();
+    await sync.push(S.settings.repo, token, S.settings.thresholds, updated);
+    store.saveSync({ updated, pending: false });
+    $('ghToken').value = ''; $('ghMsg').textContent = ''; renderToken(); syncThresholds();
+  } catch (e) { store.saveToken(''); $('ghMsg').textContent = `Nie połączono: ${e.message}.`; $('ghMsg').className = 'small c2'; }
+};
+$('ghDisconnect').onclick = () => { store.saveToken(''); renderToken(); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncThresholds(); });
+$('thReset').onclick = () => { saveThresholds({ ...DEFAULT_THRESHOLDS }); renderThresholds(); };
 $('hubAdd').onclick = () => {
   const name = prompt('Nazwa huba', S.loc.name); if (!name) return;
   S.hubs.push({ id: 'h' + Date.now(), name, lat: +S.loc.lat.toFixed(5), lon: +S.loc.lon.toFixed(5) });
@@ -418,6 +508,7 @@ setInterval(() => { if (document.visibilityState === 'visible') load(); }, 10 * 
 // ---------- start ----------
 applyTheme();
 initMap();
+renderThresholds();
 renderSettings();
 presetNight();
 $('footer').textContent = `Pogoda BSP v${APP_VERSION} · ${IMGW_ATTRIBUTION} · Open-Meteo.com`;

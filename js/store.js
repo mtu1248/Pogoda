@@ -1,7 +1,7 @@
 // Ustawienia (localStorage) i dziennik raportów pilotów (IndexedDB).
 import { DEFAULT_SETTINGS, DEFAULT_THRESHOLDS, DEFAULT_HUBS } from './config.js';
 
-const K = { settings: 'sfp.settings', hubs: 'sfp.hubs', loc: 'sfp.loc', lastFc: 'sfp.lastFc', theme: 'sfp.theme' };
+const K = { settings: 'sfp.settings', hubs: 'sfp.hubs', loc: 'sfp.loc', lastFc: 'sfp.lastFc', theme: 'sfp.theme', sync: 'sfp.sync', token: 'sfp.ghToken' };
 
 const read = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -24,6 +24,12 @@ export const saveLastForecast = f => { try { write(K.lastFc, f); } catch { /* pe
 
 export const getTheme = () => read(K.theme, 'auto');
 export const saveTheme = t => write(K.theme, t);
+
+// Stan synchronizacji progów: updated = czas ostatniej zmiany (ISO), pending = zmiana jeszcze niewysłana.
+export const getSync = () => read(K.sync, { updated: null, pending: false });
+export const saveSync = s => write(K.sync, s);
+export const getToken = () => read(K.token, '');
+export const saveToken = t => t ? write(K.token, t) : localStorage.removeItem(K.token);
 
 // ---------- IndexedDB: raporty pilotów ----------
 let dbp;

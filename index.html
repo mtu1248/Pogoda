@@ -88,7 +88,14 @@
   <!-- USTAWIENIA -->
   <section id="tab-set" class="tab">
     <div class="card"><h3>Progi oceny</h3><div id="thForm" class="thgrid"></div>
-      <div class="form"><button id="thSave" class="primary">Zapisz</button><button id="thReset" class="ghost">Przywróć domyślne</button></div></div>
+      <div class="form"><button id="thSave" class="primary">Zapisz</button><button id="thReset" class="ghost">Przywróć domyślne</button></div>
+      <p class="small muted" id="thStatus"></p>
+      <div id="ghOn" class="hidden"><p class="small">✓ Ta przeglądarka zapisuje progi dla wszystkich urządzeń. <button id="ghDisconnect" class="ghost">Odłącz</button></p></div>
+      <div id="ghOff">
+        <p class="small muted">Odczyt wspólnych progów działa wszędzie. Do zapisu wklej raz klucz GitHub z prawem <b>Contents: Read and write</b> tylko do repo z danymi (<a href="https://github.com/settings/personal-access-tokens/new?name=Pogoda&amp;expires_in=366&amp;contents=write" target="_blank" rel="noopener">utwórz klucz</a>). Klucz zostaje w tej przeglądarce.</p>
+        <div class="form"><input id="ghToken" type="password" autocomplete="off" placeholder="github_pat_…" style="flex:1;min-width:200px"><button id="ghConnect" class="primary">Połącz</button></div>
+        <p class="small" id="ghMsg"></p>
+      </div></div>
     <div class="card"><h3>Lokalizacje (huby)</h3><div id="hubList"></div>
       <div class="form"><button id="hubAdd" class="primary">Dodaj bieżący punkt jako hub</button></div></div>
     <div class="card"><h3>Ogólne</h3>
