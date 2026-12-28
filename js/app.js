@@ -3,6 +3,8 @@ import { assess, spreadState, omToHours, obsWithProfile, windProfile, LEVEL_NAME
 import { newestMetars } from './metar.js';
 import { NEAR_KM, addDays, addHours, archiveObs, hourKey, loadArchive, loadModel, nearestFrom, ratePeriod, rates, recentNights, warsaw } from './history.js';
 import { AHEAD, BACK, axis, fitLabels, futureCell, lane, nextWindow, pastCell, series, window30 } from './timeline.js';
+import { ICING_PAGE, ICING_WARN, fetchIcing, icingName, icingRange, riskAt } from './icing.js';
+import { GAMET_PAGE, fetchGamet, fetchWarnings, gametFor, gametIce, sectorAt } from './gamet.js';
 import * as src from './sources.js';
 import * as store from './store.js';
 import * as sync from './sync.js';
@@ -101,6 +103,7 @@ async function load(manual = false) {
   buildObs();
   renderAll();
   loadHubs();
+  loadAviation();
   freshenCollected(manual);
   checkVersion();
 }
@@ -116,6 +119,22 @@ function obsAt({ lat, lon }) {
   return [...src.piotrkowNear(S.latest, lat, lon), ...src.nearestMetars(S.latest, lat, lon, 3),
     ...nearestFrom((L.synop.length ? L.synop : c?.synop || []).map(src.synopToObs), lat, lon, 2),
     ...src.pickMeteo(L.meteo.length ? L.meteo : c?.meteo || [], lat, lon)];
+}
+
+// Oblodzenie i komunikaty z IMGW Awiacja: raz dla wszystkich lokalizacji, najwyżej co 25 minut (po błędzie co 5).
+async function loadAviation() {
+  if (S.air && Date.now() - S.air.at < (S.air.errs.length ? 4.5 : 25) * 60000) return;
+  const old = S.air?.data || {}, air = S.air = { at: Date.now(), errs: [], data: old };
+  const [ice, gamet, warn] = await Promise.allSettled([fetchIcing(), fetchGamet(), fetchWarnings()]);
+  const take = (r, name, was) => { if (r.status === 'fulfilled') return r.value; air.errs.push(`${name}: ${r.reason.message}`); return was; };
+  air.data = { ice: take(ice, 'mapa oblodzenia', old.ice), gamet: take(gamet, 'GAMET', old.gamet), warn: take(warn, 'AIRMET i SIGMET', null) };
+  renderAll();
+}
+// Ryzyko z mapy IMGW dla godzin od teraz. Minionych nie ruszamy: raport nocy nie ma archiwum map, a oceny mają się zgadzać.
+function withIcing({ lat, lon }, hours) {
+  const ice = S.air?.data.ice; if (!ice) return hours;
+  const k = hourKey(warsaw()), by = new Map(ice.map(f => [hourKey(warsaw(f.time)), f]));
+  return hours.map(h => { const f = hourKey(h.time) >= k && by.get(hourKey(h.time)); return f ? { ...h, icing: riskAt(f.im, lat, lon) } : h; });
 }
 
 // Stacja Piotrków nie jest dostępna z przeglądarki (HTTP bez CORS). Gdy odczyt jest stary, aplikacja z kluczem
@@ -171,7 +190,7 @@ function rateHubs() {
   for (const h of S.hubs) {
     const th = minimaAt(h);
     const kept = S.hubHours[h.id], all = isHere(h) ? S.hours : kept?.lat === h.lat && kept?.lon === h.lon ? kept.hours : [];
-    const hours = all.filter(x => hourKey(x.time) >= k).slice(0, 72).map(x => ({ ...x, a: assess(x, th, alt), level: null }));
+    const hours = withIcing(h, all.filter(x => hourKey(x.time) >= k).slice(0, 72)).map(x => ({ ...x, a: assess(x, th, alt), level: null }));
     if (!hours.length || hourKey(hours[0].time) !== k) continue;
     for (const x of hours) x.level = x.a.level;
     const cur = hours[0], fresh = S.latest ? freshObs(obsAt(h)).map(o => ({ o, a: assess(obsWithProfile(o, cur), th, alt) })) : [];
@@ -183,8 +202,7 @@ function rateHubs() {
   drawHubs(); renderTable();
 }
 
-const currentHour = hours => { const k = hourKey(warsaw()); return hours.find(h => hourKey(h.time) === k); };
-const futureHours = (n = 72) => { const k = hourKey(warsaw()); const i = S.hours.findIndex(h => hourKey(h.time) === k); return i < 0 ? [] : S.hours.slice(i, i + n); };
+const futureHours = (n = 72) => { const k = hourKey(warsaw()); const i = S.hours.findIndex(h => hourKey(h.time) === k); return i < 0 ? [] : withIcing(S.loc, S.hours.slice(i, i + n)); };
 
 // Pomiary liczone do werdyktu: ≤ 40 km i nie starsze niż 90 min.
 const freshObs = obs => obs.filter(o => o.dist <= NEAR_KM && o.time && Date.now() - new Date(o.time) < 90 * 60000);
@@ -210,7 +228,8 @@ const spreadCell = (t, d, th) => { const s = spreadState(t, d, th); return s ? `
 
 function renderNow() {
   const th = minimaAt(S.loc), alt = S.settings.altitude;
-  const cur = currentHour(S.hours);
+  const cur = futureHours(1)[0];
+  renderAviation();
   $('alt').value = alt; $('altVal').textContent = alt;
   if (!cur) { $('nowCard').innerHTML = '<p>Brak danych prognozy.</p>'; return; }
 
@@ -280,6 +299,26 @@ function renderNow() {
     ` METAR/TAF: MET Norway.${S.collected ? ` Stacja Piotrków odczytana ${ago(S.collected.t)}.` : ''}</p>` +
     (S.errs.length ? `<p class="c1">Nie udało się: ${esc(S.errs.join('; '))}</p>` : '');
   $('taf').innerHTML = src.nearestTafs(S.latest, S.loc.lat, S.loc.lon, 2).map(t => `<b>${esc(t.name)}, ${f0(t.dist)} km</b><br>${esc(t.raw)}`).join('<br><br>') || '<span class="muted">brak</span>';
+}
+
+// Karta IMGW: ryzyko z mapy godzina po godzinie, oblodzenie z GAMET dla sektora i ostrzeżenia dla Polski.
+function renderAviation() {
+  const d = S.air?.data || {}, sector = sectorAt(S.loc.lat, S.loc.lon), g = gametFor(d.gamet, sector);
+  const link = (url, text) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`, wait = !S.air || (!S.air.errs.length && !d.ice);
+  const hrs = futureHours(24).filter(h => h.icing != null), top = hrs.reduce((m, h) => h.icing > (m?.icing ?? -1) ? h : m, null);
+  const risk = hrs.filter(h => h.icing >= ICING_WARN);
+  const ice = !hrs.length ? (wait ? 'Wczytuję mapę oblodzenia…' : 'Brak aktualnej mapy oblodzenia dla tego miejsca.')
+    : `<b class="c${risk.length ? 1 : 0}">${risk.length ? `Oblodzenie ${icingName(top.icing)}, ryzyko do ${icingRange(top.icing).replace(/^.*–/, '')} ok. ${hh(top.time)}` : 'Bez istotnego ryzyka oblodzenia'}</b> w warstwie do 450 m, prognoza do ${dayLabel(hrs.at(-1).time)} ${hh(hrs.at(-1).time)}.`;
+  const at = (day, h) => { const t = new Date(day); t.setUTCHours(h); return hh(warsaw(t)); };
+  const list = g ? gametIce(g.message, S.loc.lat, S.loc.lon) : [];
+  const gam = !sector ? '' : !g ? (wait ? '' : `<p>GAMET ${sector}: brak ważnej prognozy.</p>`)
+    : `<p><b>GAMET, sektor ${sector}</b>, ważny ${hh(warsaw(new Date(g.validFrom)))}–${hh(warsaw(new Date(g.validTo)))}. ${list.length ? 'Oblodzenie:' : 'Nie zapowiada oblodzenia dla tego miejsca.'}</p>
+      ${list.length ? `<ul class="reasons">${list.map(x => `<li class="${x.base != null && x.base > 450 ? 'muted' : 'c1'}">${x.from != null ? `${at(g.validFrom, x.from)}–${at(g.validFrom, x.to)}: ` : ''}${x.base == null ? 'wysokość niepodana' : x.base ? `od ok. ${Math.round(x.base / 50) * 50} m n.p.m.` : 'od ziemi'} <span class="mono small">${esc(x.text)}</span></li>`).join('')}</ul>` : ''}
+      <details><summary class="small">Cała depesza</summary><div class="mono small scroll">${esc(g.message.trim())}</div></details>`;
+  const warn = d.warn == null ? '' : d.warn.length ? `<p class="c1"><b>AIRMET i SIGMET dla Polski:</b></p><div class="mono small">${d.warn.map(esc).join('<br><br>')}</div>` : '<p>AIRMET i SIGMET: brak ostrzeżeń dla Polski.</p>';
+  $('imgwAir').innerHTML = `<p>${ice}</p>${hrs.length ? `<div class="strip">${hrs.slice(0, 16).map(h => `<div class="bg${h.icing >= ICING_WARN ? 1 : 0}"><b>${hh(h.time)}</b><br>${icingRange(h.icing)}</div>`).join('')}</div>` : ''}${gam}${warn}
+    ${S.air?.errs.length ? `<p class="small c1">Nie udało się pobrać: ${esc(S.air.errs.join('; '))}.</p>` : ''}
+    <p class="muted small">Ryzyko odczytane z koloru mapy (najwyższe w promieniu ok. 5 km), od 30% daje WARUNKOWO. GAMET, AIRMET i SIGMET są informacją i nie wchodzą do oceny. ${IMGW_ATTRIBUTION}, dane przetworzone: ${link(ICING_PAGE, 'mapa oblodzenia')}, ${link(GAMET_PAGE, 'GAMET')}.</p>`;
 }
 
 function renderForecast() {

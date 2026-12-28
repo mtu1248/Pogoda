@@ -1,4 +1,6 @@
 // Silnik oceny przydatności do lotu. Czyste funkcje (bez DOM) – testowalne w Node.
+import { ICING_WARN, icingName, icingRange } from './icing.js';
+
 export const LEVEL = { GO: 0, WARN: 1, NOGO: 2 };
 export const LEVEL_NAME = ['LOTNE', 'WARUNKOWO', 'NIELOTNE'];
 
@@ -132,6 +134,9 @@ export function assess(w, th, alt = 120) {
   // Przy wyłączonej wilgotności sama kondensacja jest tylko informacją (poziom 0), oblodzenie ocenia się zawsze.
   const sp = spreadState(w.temp, w.dew, th), humOff = th.humOn === false;
   if (sp?.level) add(humOff && sp.level === 1 ? 0 : sp.level, sp.level === 2 ? 'oblodzenie' : 'kondensacja', `T–Td ${sp.spread.toFixed(1)}°C ${sp.cold ? `przy ${w.temp.toFixed(1)}°C – ` : '– '}${sp.label}`);
+
+  // Mapa oblodzenia IMGW dla 0–450 m: warstwa jest dużo grubsza niż lot, więc tylko ostrzega.
+  if (w.icing >= ICING_WARN) add(1, 'oblodzenie', `oblodzenie ${icingName(w.icing)} w warstwie do 450 m, ryzyko ${icingRange(w.icing)} (IMGW)`);
 
   // Wilgotność
   const icy = w.temp != null && Math.round(w.temp * 10) / 10 <= th.icingTemp;
