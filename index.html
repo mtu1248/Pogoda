@@ -59,7 +59,7 @@
   <!-- WSZYSTKIE LOKALIZACJE -->
   <section id="tab-all" class="tab active">
     <div class="card"><div class="tl-top"><h3>Wszystkie lokalizacje <span class="muted" id="allAlt"></span></h3>
-        <div class="tl-key"><span><i class="s0"></i>LOTNE</span><span><i class="s1"></i>WARUNKOWO</span><span><i class="s2"></i>NIELOTNE</span><span><i class="kl"></i>porywy</span><span><i class="kd"></i>porywy z pomiarów</span><span><i class="km"></i>minimum porywów</span></div></div>
+        <div class="tl-key"><span><i class="s0"></i>LOTNE</span><span><i class="s1"></i>WARUNKOWO</span><span><i class="s2"></i>NIELOTNE</span><span><i class="kl"></i>porywy</span><span><i class="kd"></i>porywy z pomiarów</span><span><i class="km"></i>minimum NIELOTNE</span></div></div>
       <div id="allTable"><p class="muted">Wczytuję prognozę…</p></div>
       <p class="muted small">Na lewo od kreski „teraz” ostatnie 12 godzin (model i pomiary), na prawo prognoza na 18 godzin. Ciemniejsze tło to noc. Wskaż godzinę, aby zobaczyć szczegóły. <span id="tlNote"></span></p></div>
     <div id="tlTip" class="hidden" role="status"></div>
@@ -109,7 +109,9 @@
 
   <!-- USTAWIENIA -->
   <section id="tab-set" class="tab">
-    <div class="card"><h3>Minima</h3><div id="thForm" class="thgrid"></div>
+    <div class="card"><h3>Minima</h3>
+      <div class="form"><label>Minima dla obiektu <select id="thFor"></select></label></div><p class="small muted" id="thHint"></p>
+      <div id="thForm" class="thgrid"></div>
       <div class="form"><button id="thSave" class="primary">Zapisz</button><button id="thReset" class="ghost">Przywróć domyślne</button></div>
       <p class="small muted" id="thStatus"></p>
       <div id="ghOn" class="hidden"><p class="small">✓ Ta przeglądarka zapisuje minima i lokalizacje dla wszystkich urządzeń. <button id="ghDisconnect" class="ghost">Odłącz</button></p></div>

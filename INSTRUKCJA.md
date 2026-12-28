@@ -31,6 +31,12 @@ Odczyt działa wszędzie sam. Zapis trzeba raz włączyć w każdej przeglądarc
 5. W aplikacji: **Ustawienia** → pole pod minimami → wklej → **Połącz**.
 Klucza nikomu nie wysyłaj. Po roku wygaśnie i trzeba utworzyć nowy.
 
+## Własne minima obiektu
+1. **Ustawienia** → **Minima dla obiektu** → wybierz obiekt.
+2. Wpisz tylko to, co ma być inne niż we wspólnych minimach. Resztę zostaw pustą.
+3. **Porywy – uwzględniać w ocenie: nie** zostawia sam wiatr stały. **Wilgotność – uwzględniać powyżej 0°C: nie** pozwala latać przy 100% wilgotności, oblodzenie dalej daje NIELOTNE.
+4. Kliknij **Zapisz**. Aby wrócić do wspólnych: **Usuń własne minima**.
+
 ## Zbieranie danych przez całą dobę (cron-job.org)
 1. Klucz: https://github.com/settings/personal-access-tokens/new?name=Pogoda-zbieranie&expires_in=366&actions=write → **Only select repositories** → `pogoda` → **Generate token** → skopiuj. To osobny klucz (tylko **Actions**), inny niż w aplikacji.
 2. Załóż konto na https://console.cron-job.org/signup i utwórz zadanie.

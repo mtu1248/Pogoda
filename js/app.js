@@ -2,7 +2,7 @@ import { APP_VERSION, AIRPORTS, EPPT, DEFAULT_SETTINGS, DEFAULT_THRESHOLDS, IMGW
 import { assess, spreadState, omToHours, obsWithProfile, windProfile, LEVEL_NAME, WMO_PL, fmtVis, nearest, haversine } from './assess.js';
 import { newestMetars } from './metar.js';
 import { NEAR_KM, addDays, addHours, archiveObs, hourKey, loadArchive, loadModel, nearestFrom, ratePeriod, rates, recentNights, warsaw } from './history.js';
-import { AHEAD, BACK, axis, fitLabels, futureCell, lane, nextWindow, pastCell, window30 } from './timeline.js';
+import { AHEAD, BACK, axis, fitLabels, futureCell, lane, nextWindow, pastCell, series, window30 } from './timeline.js';
 import * as src from './sources.js';
 import * as store from './store.js';
 import * as sync from './sync.js';
@@ -12,6 +12,9 @@ const TZ = 'Europe/Warsaw';
 const S = { settings: store.getSettings(), hubsAll: store.getHubs(), hubs: [], loc: null, hours: [], daily: null, latest: null, obs: [], hubLv: {}, hubHours: {}, hubRate: {}, hist: null };
 const setHubs = all => { S.hubsAll = all; S.hubs = all.filter(h => !h.del); };
 setHubs(S.hubsAll);
+// Obiekt pod wybranym miejscem i minima, które tam obowiązują (wspólne + własne obiektu). Każda ocena bierze minima stąd.
+const hubOf = l => l && (S.hubs.find(h => h.id === l.id) || S.hubs.find(h => haversine(h.lat, h.lon, l.lat, l.lon) < .05));
+const minimaAt = l => sync.minimaFor(hubOf(l), S.settings.thresholds);
 
 // ---------- czas ----------
 const DOW = ['nd', 'pn', 'wt', 'śr', 'cz', 'pt', 'sb'];
@@ -163,9 +166,10 @@ const isHere = h => S.loc && haversine(h.lat, h.lon, S.loc.lat, S.loc.lon) < .05
 
 // Ocena lokalizacji z pobranych danych: teraz = gorsze z model + świeże pomiary, dalej sam model.
 function rateHubs() {
-  const th = S.settings.thresholds, alt = S.settings.altitude, k = hourKey(warsaw());
+  const alt = S.settings.altitude, k = hourKey(warsaw());
   S.hubLv = {}; S.hubRate = {}; // `model` = wszystkie pobrane godziny, także minione
   for (const h of S.hubs) {
+    const th = minimaAt(h);
     const kept = S.hubHours[h.id], all = isHere(h) ? S.hours : kept?.lat === h.lat && kept?.lon === h.lon ? kept.hours : [];
     const hours = all.filter(x => hourKey(x.time) >= k).slice(0, 72).map(x => ({ ...x, a: assess(x, th, alt), level: null }));
     if (!hours.length || hourKey(hours[0].time) !== k) continue;
@@ -201,10 +205,10 @@ function spreadTile(cur, fresh, th) {
       <span>temperatura <b>${f1(w.temp)}°</b> · punkt rosy <b>${f1(w.dew)}°</b> (${esc(w.n)})</span>
       ${rest.length ? `<span class="small">${rest.map(x => `${esc(x.n)}: ${f1(x.s.spread)}°`).join(' · ')}</span>` : ''}</div></div>`;
 }
-const spreadCell = (t, d) => { const s = spreadState(t, d, S.settings.thresholds); return s ? `<td class="${s.alarm ? 'alarm' : 'sc' + s.level}">${f1(s.spread)}</td>` : '<td>–</td>'; };
+const spreadCell = (t, d, th) => { const s = spreadState(t, d, th); return s ? `<td class="${s.alarm ? 'alarm' : 'sc' + s.level}">${f1(s.spread)}</td>` : '<td>–</td>'; };
 
 function renderNow() {
-  const th = S.settings.thresholds, alt = S.settings.altitude;
+  const th = minimaAt(S.loc), alt = S.settings.altitude;
   const cur = currentHour(S.hours);
   $('alt').value = alt; $('altVal').textContent = alt;
   if (!cur) { $('nowCard').innerHTML = '<p>Brak danych prognozy.</p>'; return; }
@@ -234,18 +238,19 @@ function renderNow() {
       <div><b>${cur.vis != null ? fmtVis(cur.vis) : '–'}</b><span>widzialność</span></div>
       <div><b>${f0(cur.cloudLow)}%</b><span>chmury niskie</span></div>
     </div>
-    <p class="muted small">${sun}</p>`;
+    <p class="muted small">${sun}${ownNote(hubOf(S.loc), '<br>')}</p>`;
 
   // profil wiatru
   const prof = windProfile(cur.wind10, cur.wind80, cur.wind120, cur.gust10);
-  const max = Math.max(th.gustNogo, ...prof.map(p => p.gust || p.wind || 0)) * 1.05;
+  const gustOn = th.gustOn !== false;
+  const max = Math.max(series(th).limit, ...prof.map(p => p.gust || p.wind || 0)) * 1.05;
   $('profile').innerHTML = '<div class="prof">' + prof.slice().reverse().map(p => {
-    const lv = p.wind >= th.windNogo || p.gust >= th.gustNogo ? 2 : p.wind >= th.windWarn || p.gust >= th.gustWarn ? 1 : 0;
+    const lv = p.wind >= th.windNogo || (gustOn && p.gust >= th.gustNogo) ? 2 : p.wind >= th.windWarn || (gustOn && p.gust >= th.gustWarn) ? 1 : 0;
     const col = ['var(--go)', 'var(--warn)', 'var(--nogo)'][lv];
     return `<span class="${p.h === alt ? 'cur' : ''}">${p.h} m</span>
       <div class="bar"><i style="width:${100 * p.wind / max}%;background:${col}"></i>${p.gust ? `<u style="left:${100 * p.gust / max}%"></u>` : ''}</div>
       <span>${f1(p.wind)} / ${f1(p.gust)}</span>`;
-  }).join('') + '</div><p class="muted small">Słupek = wiatr średni, kreska = poryw [m/s]. 10/80/120 m z modelu, pośrednie interpolowane.</p>';
+  }).join('') + '</div><p class="muted small">Słupek = wiatr średni, kreska = poryw [m/s]' + (gustOn ? '' : ' (nie wchodzi do oceny)') + '. 10/80/120 m z modelu, pośrednie interpolowane.</p>';
 
   // 12 h
   $('next12').innerHTML = futureHours(12).map(h => {
@@ -257,7 +262,7 @@ function renderNow() {
   const rows = S.obs.map(o => {
     const x = assess(obsWithProfile(o, cur), th, alt);
     return `<tr><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}${o.name && o.name !== o.station ? ' ' + esc(o.name) : ''}</td><td>${f0(o.dist)} km</td>
-      <td>${o.time ? ago(o.time) : '–'}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew)}<td>${f0(o.hum)}</td>
+      <td>${o.time ? ago(o.time) : '–'}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew, th)}<td>${f0(o.hum)}</td>
       <td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.precip10min != null ? f1(o.precip10min) + ' mm' : '–'}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td>
       <td class="l">${esc((o.wx || []).join(' '))}</td><td>${obsPill(o, x.level)}</td></tr>`;
   }).join('');
@@ -274,7 +279,7 @@ function renderNow() {
 }
 
 function renderForecast() {
-  const th = S.settings.thresholds, alt = S.settings.altitude;
+  const th = minimaAt(S.loc), alt = S.settings.altitude;
   const hrs = futureHours(72).map(h => ({ ...h, a: assess(h, th, alt) }));
   $('fcStrip').innerHTML = hrs.map(h => `<div class="lv${h.a.level}" title="${dayLabel(h.time)} ${hh(h.time)} ${LEVEL_NAME[h.a.level]}"></div>`).join('');
   // okna
@@ -292,7 +297,7 @@ function renderForecast() {
     const d = h.time.slice(0, 10);
     if (d !== day) { day = d; html += `<tr class="day"><td colspan="15">${dayLabel(h.time)}</td></tr>`; }
     html += `<tr class="bg${h.a.level}"><td>${hh(h.time)}</td><td>${pill(h.a.level)}</td><td>${f1(h.wind10)}</td><td>${f1(h.wind80)}</td><td>${f1(h.wind120)}</td>
-      <td>${f1(h.gust10)}</td><td>${f0(h.dir10)}°</td><td>${f1(h.temp)}</td><td>${f1(h.dew)}</td>${spreadCell(h.temp, h.dew)}<td>${f0(h.hum)}</td>
+      <td>${f1(h.gust10)}</td><td>${f0(h.dir10)}°</td><td>${f1(h.temp)}</td><td>${f1(h.dew)}</td>${spreadCell(h.temp, h.dew, th)}<td>${f0(h.hum)}</td>
       <td>${f1(h.precip)}</td><td>${f0(h.precipProb)}</td><td>${h.vis != null ? fmtVis(h.vis) : '–'}</td>
       <td class="l">${esc(WMO_PL[h.code] || '')}${h.a.reasons.filter(r => r.level > 0).length ? ' · ' + esc(h.a.reasons.filter(r => r.level > 0).map(r => r.param).join(', ')) : ''}</td></tr>`;
   }
@@ -327,7 +332,7 @@ function checkRange(from, to) {
 async function runHistory() {
   const { err, from, to } = checkRange($('hFrom').value, $('hTo').value);
   if (err) { $('histOut').innerHTML = `<div class="card c2">${err}</div>`; return; }
-  const th = S.settings.thresholds, alt = S.settings.altitude, loc = { ...S.loc };
+  const alt = S.settings.altitude, loc = { ...S.loc }, th = minimaAt(loc);
   const seq = runHistory.seq = (runHistory.seq || 0) + 1;
   $('histOut').innerHTML = '<div class="card">Pobieram…</div>';
   const [mod, archive] = await Promise.all([loadModel(loc, from, to, S.settings.model).catch(e => e), loadArchive(S.settings.repo, [loc], from, to)]);
@@ -347,14 +352,14 @@ async function runHistory() {
       ${model.length ? `<p class="small">Sam model: ${LEVEL_NAME.map((n, i) => `${n} ${mCnt[i]} h`).join(', ')}</p>` : `<p class="c1">Model: ${esc(modelErr || 'brak danych')}</p>`}
       <p class="small">Odczyty pomiarów (${rated.length}): ${LEVEL_NAME.map((n, i) => `${n} ${obsCnt[i]}`).join(', ')}</p>
       ${r.why.length ? `<p>Główne przyczyny: ${esc(whyText(r))}</p>` : ''}
-      <p class="small muted">${esc(basis(r))} ${differ(r)} Dalsze stacje są w tabeli, ale nie wchodzą do oceny.</p>
+      <p class="small muted">${esc(basis(r))} ${differ(r)} Dalsze stacje są w tabeli, ale nie wchodzą do oceny.${ownNote(hubOf(loc), ' ')}</p>
       ${archive.errs.length ? `<p class="small c1">Nie udało się pobrać: ${esc(archive.errs.join('; '))}</p>` : ''}
       <div class="form"><button class="primary" id="hSave">Zapisz weryfikację pilota</button><button class="ghost" id="hCsv">CSV godzinowe</button></div>
     </div>
     ${model.length ? `<div class="card scroll"><h3>Model godzinowo</h3><table class="tbl"><tr><th>Godz.</th><th>Ocena</th><th>Wiatr 0–${alt} m</th><th>Poryw</th><th>T</th><th>Td</th><th>T–Td</th><th>RH</th><th>Opad</th><th>Widz.</th><th>Przyczyny</th></tr>
-      ${model.map(h => `<tr class="bg${h.a.level}"><td>${dayLabel(h.time)} ${hh(h.time)}</td><td>${pill(h.a.level)}</td><td>${f1(h.a.wind)}</td><td>${f1(h.a.gust)}</td><td>${f1(h.temp)}</td><td>${f1(h.dew)}</td>${spreadCell(h.temp, h.dew)}<td>${f0(h.hum)}</td><td>${f1(h.precip)}</td><td>${h.vis != null ? fmtVis(h.vis) : '–'}</td><td class="l">${esc(h.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}</td></tr>`).join('')}</table></div>` : ''}
+      ${model.map(h => `<tr class="bg${h.a.level}"><td>${dayLabel(h.time)} ${hh(h.time)}</td><td>${pill(h.a.level)}</td><td>${f1(h.a.wind)}</td><td>${f1(h.a.gust)}</td><td>${f1(h.temp)}</td><td>${f1(h.dew)}</td>${spreadCell(h.temp, h.dew, th)}<td>${f0(h.hum)}</td><td>${f1(h.precip)}</td><td>${h.vis != null ? fmtVis(h.vis) : '–'}</td><td class="l">${esc(h.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}</td></tr>`).join('')}</table></div>` : ''}
     ${obs.length ? `<div class="card scroll"><h3>Pomiary z archiwum</h3><table class="tbl"><tr><th>Czas</th><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>T</th><th>Td</th><th>T–Td</th><th>Wiatr</th><th>Poryw</th><th>Opad 10 min</th><th>Widz.</th><th>Ocena</th><th>Przyczyny / METAR</th></tr>
-      ${obs.map(o => `<tr class="bg${o.a.level}"><td>${o.lt.replace('T', ' ')}</td><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}</td><td>${f0(o.dist)}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew)}<td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.precip10min != null ? f1(o.precip10min) : '–'}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td><td>${obsPill(o, o.a.level)}</td><td class="l small">${esc(o.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}${o.raw ? '<br><span class="mono">' + esc(o.raw) + '</span>' : ''}</td></tr>`).join('')}</table></div>` : ''}`;
+      ${obs.map(o => `<tr class="bg${o.a.level}"><td>${o.lt.replace('T', ' ')}</td><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}</td><td>${f0(o.dist)}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew, th)}<td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.precip10min != null ? f1(o.precip10min) : '–'}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td><td>${obsPill(o, o.a.level)}</td><td class="l small">${esc(o.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}${o.raw ? '<br><span class="mono">' + esc(o.raw) + '</span>' : ''}</td></tr>`).join('')}</table></div>` : ''}`;
   $('hSave').onclick = () => $('repDlg').showModal();
   $('hCsv').onclick = () => model.length && store.download(`historia_${from.slice(0, 10)}.csv`, store.toCSV(model.map(h => ({
     czas: h.time, ocena: LEVEL_NAME[h.a.level], wiatr_warstwa: f1(h.a.wind), poryw: f1(h.a.gust), wiatr10: h.wind10, wiatr80: h.wind80, wiatr120: h.wind120,
@@ -373,23 +378,25 @@ const tabOpen = id => $('tab-' + id).classList.contains('active');
 let tl = {}; // godziny narysowane na osi, do podpowiedzi
 function renderTable() {
   if (!tabOpen('all')) return; // przeszłość liczymy z całego archiwum, więc tylko na widoku
-  const now = warsaw(), k = hourKey(now) + ':00', from = addHours(k, -BACK), th = S.settings.thresholds, alt = S.settings.altitude;
+  const now = warsaw(), k = hourKey(now) + ':00', from = addHours(k, -BACK), alt = S.settings.altitude;
   const arch = S.past?.data || { snaps: [], metars: [] };
   tl = {};
   $('allAlt').textContent = `do ${alt} m`; $('allAlt').className = alt === DEFAULT_SETTINGS.altitude ? 'muted' : 'c1';
+  const lim = {};
   for (const h of S.hubs) {
     const r = S.hubRate[h.id]; if (!r) continue;
+    const th = minimaAt(h); lim[h.id] = series(th);
     const past = ratePeriod(r.model, archiveObs(h, arch, r.model, from, k, th, alt), from, k, th, alt).hours.map(pastCell);
     tl[h.id] = window30(now, [...past, ...r.hours.slice(0, AHEAD).map((x, i) => futureCell(x, i ? null : r.why))]);
   }
-  const all = Object.values(tl), max = Math.max(th.gustNogo * 1.25, ...all.flat().flatMap(c => [c.gust || 0, c.measured || 0]));
+  const all = Object.values(tl), max = Math.max(...Object.values(lim).map(s => s.limit * 1.25), ...Object.entries(tl).flatMap(([id, cs]) => cs.flatMap(c => [c[lim[id].v] || 0, c[lim[id].m] || 0])));
   $('allTable').innerHTML = !S.hubs.length ? '<p class="muted">Dodaj lokalizacje w Ustawieniach.</p>' :
     (all[0] ? `<div class="tl-row head"><div></div>${axis(all[0], now, dayLabel)}<div></div></div>` : '') + S.hubs.map(h => {
       const r = S.hubRate[h.id], name = `<button class="tl-name" data-go="${h.id}">${esc(h.name)} <span class="muted">›</span></button>`;
       if (!r) return `<div class="tl-row"><div>${name}<span class="muted small">${S.hubsReady ? 'brak danych prognozy' : 'wczytuję prognozę…'}</span></div></div>`;
       const w = nextWindow(r.hours, now);
-      return `<div class="tl-row"><div class="tl-id">${name}${pill(r.level)}</div>
-        <div class="tl" data-tl="${h.id}">${lane(tl[h.id], now, th.gustNogo, max)}</div>
+      return `<div class="tl-row"><div class="tl-id">${name}${pill(r.level)}${lim[h.id].v === 'wind' ? '<span class="muted small tl-ser">wykres: wiatr stały</span>' : ''}</div>
+        <div class="tl" data-tl="${h.id}">${lane(tl[h.id], now, lim[h.id], max)}</div>
         <div class="tl-win"><b class="${w.go ? 'c0' : ''}">${w.big}</b><span>${w.sub}</span>${r.why.length ? `<span class="muted">Teraz: ${esc(r.why.slice(0, 2).map(x => `${x.text} [${x.from}]`).join('; '))}</span>` : ''}</div></div>`;
     }).join('');
   $('tlNote').textContent = S.past?.data ? (S.past.data.errs.length ? `Nie udało się pobrać: ${S.past.data.errs.join('; ')}.` : '') : 'Pobieram pomiary z ostatnich 12 godzin…';
@@ -411,9 +418,11 @@ function tlTip(el, ev) {
   document.querySelectorAll('.tl-cur').forEach(c => c.classList.toggle('hidden', !cells));
   tip.classList.toggle('hidden', !cells); if (!cells) return;
   const i = Math.max(0, Math.min(cells.length - 1, Math.floor((ev.clientX - box.left) / box.width * cells.length))), c = cells[i];
+  const off = minimaAt(S.hubs.find(h => h.id === el.dataset.tl)).gustOn === false;
+  const windLine = (n, v, m, end = '') => `<div>${n} ${f1(v)} m/s${m != null ? `, z pomiarów ${f1(m)} m/s (przeliczone na ${S.settings.altitude} m)` : ''}${end}</div>`;
   document.querySelectorAll('.tl-cur').forEach(x => { x.style.left = `${100 * i / cells.length}%`; x.style.width = `${100 / cells.length}%`; });
   tip.innerHTML = `<b>${dayLabel(c.time)} ${hh(c.time)}</b> ${c.level == null ? 'brak danych' : pill(c.level)}${c.text.map(t => `<div>${esc(t)}</div>`).join('')}
-    <div>porywy ${f1(c.gust)} m/s${c.measured != null ? `, z pomiarów ${f1(c.measured)} m/s (przeliczone na ${S.settings.altitude} m)` : ''}</div><div class="muted">${esc(c.from)}</div>`;
+    ${windLine('wiatr stały', c.wind, c.measuredWind)}${windLine('porywy', c.gust, c.measured, off ? ', nie wchodzą do oceny' : '')}<div class="muted">${esc(c.from)}</div>`;
   const w = tip.offsetWidth, x = box.left + box.width * (i + .5) / cells.length;
   tip.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x - w / 2))}px`;
   tip.style.top = `${box.top - tip.offsetHeight - 6 > 50 ? box.top - tip.offsetHeight - 6 : box.bottom + 6}px`;
@@ -444,14 +453,14 @@ let repSeq = 0;
 async function runReport() {
   const seq = ++repSeq, full = $('nTo').value, { err, from, to } = checkRange($('nFrom').value, full);
   if (err || (Date.parse(to) - Date.parse(from)) > 7 * 864e5) { S.rep = null; $('repOut').innerHTML = `<p class="c2">${err || 'Wybierz najwyżej 7 dni.'}</p>`; return; }
-  const th = S.settings.thresholds, alt = S.settings.altitude, hubs = [...S.hubs];
+  const alt = S.settings.altitude, hubs = [...S.hubs];
   S.rep = { from, to };
   $('repOut').innerHTML = '<p class="muted">Pobieram dane dla wszystkich lokalizacji…</p>';
   const [archive, ...models] = await Promise.all([loadArchive(S.settings.repo, hubs, from, to), ...hubs.map(h => loadModel(h, from, to, S.settings.model).catch(e => e))]);
   if (seq !== repSeq) return;
   const errs = [...archive.errs], bad = models.find(m => m instanceof Error); if (bad) errs.push('model: ' + bad.message);
   const rows = hubs.map((h, i) => {
-    const mh = models[i] instanceof Error ? [] : models[i], obs = archiveObs(h, archive, mh, from, to, th, alt), rated = obs.filter(rates);
+    const th = minimaAt(h), mh = models[i] instanceof Error ? [] : models[i], obs = archiveObs(h, archive, mh, from, to, th, alt), rated = obs.filter(rates);
     return { loc: h, from, to, alt, r: ratePeriod(mh, obs, from, to, th, alt), obsN: rated.length, obsNogo: rated.filter(o => o.a.level === 2).length };
   });
   if (bad) S.rep = null; // przy następnym wejściu spróbuj ponownie
@@ -463,12 +472,12 @@ async function runReport() {
     ${rows.map((x, i) => { const r = x.r, v = r.verdict; return `<details class="ldet"><summary class="lrow">
       <div><b>${esc(x.loc.name)}</b><br><span class="ver ${v.key}">${MARK[v.key]} ${v.label}</span></div>
       ${hourStrip(r.hours, h => h.oLevel != null, h => h.oLevel != null ? ' (pomiar)' : h.level != null ? ' (model)' : '')}
-      <div class="small"><b>${esc(v.text)}</b>${r.why.length ? `<br>Przeszkadzało: ${esc(whyText(r))}` : ''}<br><span class="${r.measured ? 'muted' : 'c1'}">${esc(basis(r))}</span>${r.differ ? `<br><span class="c1">${differ(r)}</span>` : ''}</div></summary>
+      <div class="small"><b>${esc(v.text)}</b>${r.why.length ? `<br>Przeszkadzało: ${esc(whyText(r))}` : ''}<br><span class="${r.measured ? 'muted' : 'c1'}">${esc(basis(r))}</span>${r.differ ? `<br><span class="c1">${differ(r)}</span>` : ''}${ownNote(x.loc, '<br>')}</div></summary>
       <div class="scroll"><table class="tbl"><tr><th>Godz.</th><th>Ocena</th><th>Model</th><th>Pomiary</th><th class="l">Przyczyny</th></tr>
       ${r.hours.map(h => `<tr class="${h.level == null ? '' : 'bg' + h.level}"><td>${dayLabel(h.time)} ${hh(h.time)}</td><td>${h.level == null ? '–' : pill(h.level)}</td><td>${LEVEL_NAME[h.mLevel] || '–'}</td><td>${LEVEL_NAME[h.oLevel] || '–'}</td>
         <td class="l small">${hourWhy(h)}</td></tr>`).join('')}</table></div>
       <div class="form"><button class="primary" data-ver="${i}">Zapisz weryfikację pilota</button><button class="ghost" data-full="${i}">Wszystkie pomiary</button></div></details>`; }).join('')}
-    <p class="small muted">L = LOTNE, W = WARUNKOWO, N = NIELOTNE. Kropka oznacza godzinę z pomiarem do ${NEAR_KM} km. Ocena godziny to gorszy wynik z modelu i pomiarów, według obecnych minimów. Odwołanie jest uzasadnione, gdy NIELOTNA była co najmniej połowa godzin.</p>`;
+    <p class="small muted">L = LOTNE, W = WARUNKOWO, N = NIELOTNE. Kropka oznacza godzinę z pomiarem do ${NEAR_KM} km. Ocena godziny to gorszy wynik z modelu i pomiarów, według obecnych minimów każdego obiektu. Odwołanie jest uzasadnione, gdy NIELOTNA była co najmniej połowa godzin.</p>`;
   $('repOut').querySelectorAll('[data-ver]').forEach(b => b.onclick = () => { S.hist = rows[+b.dataset.ver]; $('repDlg').showModal(); });
   $('repOut').querySelectorAll('[data-full]').forEach(b => b.onclick = () => { setLoc(rows[+b.dataset.full].loc); setRange(from, to); openTab('hist'); runHistory(); });
 }
@@ -503,16 +512,28 @@ async function renderReports() {
 
 // ---------- ustawienia ----------
 const TH_LABELS = {
-  windWarn: 'Wiatr – WARUNKOWO od [m/s]', windNogo: 'Wiatr – NIELOTNE od [m/s]', gustWarn: 'Porywy – WARUNKOWO od [m/s]', gustNogo: 'Porywy – NIELOTNE od [m/s]',
+  windWarn: 'Wiatr – WARUNKOWO od [m/s]', windNogo: 'Wiatr – NIELOTNE od [m/s]', gustWarn: 'Porywy – WARUNKOWO od [m/s]', gustNogo: 'Porywy – NIELOTNE od [m/s]', gustOn: 'Porywy – uwzględniać w ocenie',
   precipWarn: 'Opad – WARUNKOWO od [mm/h]', precipNogo: 'Opad – NIELOTNE od [mm/h]', precipProbWarn: 'Prawdop. opadu – WARUNKOWO od [%]',
   tempMinNogo: 'Temp. min – NIELOTNE ≤ [°C]', tempMinWarn: 'Temp. min – WARUNKOWO ≤ [°C]', tempMaxWarn: 'Temp. max – WARUNKOWO ≥ [°C]', tempMaxNogo: 'Temp. max – NIELOTNE ≥ [°C]',
   spreadWarn: 'T–Td – kondensacja (WARUNKOWO) ≤ [°C]', icingTemp: 'Kondensacja – NIELOTNE przy temp. ≤ [°C] (oblodzenie)',
-  humWarn: 'Wilgotność – WARUNKOWO od [%]', humNogo: 'Wilgotność – NIELOTNE od [%]', visWarn: 'Widzialność – WARUNKOWO < [m]', visNogo: 'Widzialność – NIELOTNE < [m]',
+  humWarn: 'Wilgotność – WARUNKOWO od [%]', humNogo: 'Wilgotność – NIELOTNE od [%]', humOn: 'Wilgotność – uwzględniać powyżej 0°C', visWarn: 'Widzialność – WARUNKOWO < [m]', visNogo: 'Widzialność – NIELOTNE < [m]',
   nightIsWarn: 'Noc = WARUNKOWO'
 };
+// Własne minima obiektu w jednym zdaniu, żeby było widać, według czego liczona jest ocena.
+function ownNote(hub, before) {
+  const own = Object.entries(sync.ownMinima(hub)); if (!own.length) return '';
+  const say = ([k, v]) => k === 'gustOn' ? (v ? 'porywy uwzględniane' : 'bez porywów, tylko wiatr stały')
+    : k === 'humOn' ? (v ? 'wilgotność uwzględniana' : 'wilgotność do 100%, jeśli nie grozi oblodzenie')
+    : typeof v === 'boolean' ? `${TH_LABELS[k]}: ${v ? 'tak' : 'nie'}` : TH_LABELS[k].replace(/\[(.+?)\]/, `${v} $1`);
+  return `${before}<span class="muted">Własne minima: ${esc(own.map(say).join('; '))}.</span>`;
+}
 // ---------- wspólne minima i lokalizacje (settings.json, hubs.json na gałęzi data) ----------
-let thDirty = false, syncBusy = null;
-const syncMsg = (text, cls = 'muted') => { $('thStatus').textContent = text; $('thStatus').className = 'small ' + cls; };
+let thDirty = false, syncBusy = null, thHub = ''; // thHub = id obiektu, którego minima są w formularzu; '' = wspólne
+// Pod formularzem stoi stan tego, co jest w nim otwarte: wspólnych minimów albo listy lokalizacji (z minimami obiektów).
+const status = { th: ['', 'muted'], hub: ['', 'muted'] };
+const putMsg = (id, [text, cls]) => { $(id).textContent = text; $(id).className = 'small ' + cls; };
+const showStatus = () => { putMsg('thStatus', thHub ? status.hub : status.th); putMsg('hubStatus', status.hub); };
+const syncMsg = (text, cls = 'muted') => { status.th = [text, cls]; showStatus(); };
 const when = iso => new Date(iso).toLocaleString('pl-PL', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 // Jedno wykonanie naraz: kolejne wywołania czekają na poprzednie, żeby starszy zapis nie nadpisał nowszego.
@@ -526,7 +547,7 @@ async function doSync() {
     const now = store.getSync();
     const what = sync.decide(data, { ...now, hasToken: !!token });
     if (what === 'adopt') {
-      S.settings.thresholds = data.thresholds; store.saveSettings(S.settings);
+      S.settings.thresholds = data.thresholds; S.rep = null; store.saveSettings(S.settings);
       store.saveSync({ updated: data.updated, pending: false });
       if (!thDirty) renderThresholds();
       if (S.hours.length) { renderAll(); loadHubs(); }
@@ -547,18 +568,20 @@ async function doSync() {
   }
 }
 function saveThresholds(t) {
-  S.settings.thresholds = t; store.saveSettings(S.settings); thDirty = false;
+  S.settings.thresholds = t; store.saveSettings(S.settings); thDirty = false; S.rep = null;
   store.saveSync({ updated: new Date().toISOString(), pending: true });
   syncMsg('Zapisuję…'); renderAll(); loadHubs();
   return syncThresholds();
 }
 async function doSyncHubs() {
   const repo = S.settings.repo, token = store.getToken();
-  const msg = (t, c = 'muted') => { $('hubStatus').textContent = t; $('hubStatus').className = 'small ' + c; };
+  const msg = (t, c = 'muted') => { status.hub = [t, c]; showStatus(); };
   const unsent = all => all.some(h => h.u);                       // są zmiany poza listą startową
   const adopt = all => {
     if (sync.sameHubs(all, S.hubsAll)) return;
-    setHubs(all); store.saveHubs(all); drawHubs(); loadHubs();
+    setHubs(all); store.saveHubs(all); S.rep = null; drawHubs(); loadHubs();
+    if (S.hours.length) renderAll();
+    if (!thDirty) renderThresholds();
     if (!$('hubList').contains(document.activeElement)) renderHubList();
   };
   try {
@@ -566,8 +589,8 @@ async function doSyncHubs() {
     adopt(sync.mergeHubs(data, S.hubsAll));
     let shared = data ? sync.sameHubs(data, S.hubsAll) : !unsent(S.hubsAll);
     if (!shared && token) { adopt(sync.mergeHubs(await sync.push(repo, token, sync.HUBS, r => sync.mergeHubs(r, S.hubsAll)), S.hubsAll)); shared = true; }
-    if (shared) msg('Lokalizacje wspólne dla wszystkich urządzeń.', 'c0');
-    else msg('Zmiany lokalizacji są tylko w tej przeglądarce. Aby trafiły na wszystkie, wklej klucz GitHub powyżej, pod minimami.', 'c1');
+    if (shared) msg('Lokalizacje i ich minima są wspólne dla wszystkich urządzeń.', 'c0');
+    else msg('Zmiany lokalizacji i ich minimów są tylko w tej przeglądarce. Aby trafiły na wszystkie, wklej klucz GitHub na tej stronie, pod minimami.', 'c1');
     return true;
   } catch (e) {
     S.syncErr = e; msg(`Lokalizacje zapisane w tej przeglądarce, ale nie zsynchronizowane: ${e.message}. Spróbuję ponownie przy odświeżeniu.`, 'c1');
@@ -578,7 +601,9 @@ async function doSyncHubs() {
 function changeHub(h) {
   const x = { ...h, u: new Date().toISOString() };
   setHubs(S.hubsAll.some(o => o.id === x.id) ? S.hubsAll.map(o => o.id === x.id ? x : o) : [...S.hubsAll, x]);
-  store.saveHubs(S.hubsAll); drawHubs(); renderHubList(); loadHubs();
+  store.saveHubs(S.hubsAll); S.rep = null; drawHubs(); renderHubList(); loadHubs();
+  if (S.hours.length) renderAll();
+  if (!thDirty) renderThresholds();
   return syncHubs();
 }
 const coord = (v, max) => { const n = Number(String(v).trim().replace(',', '.')); return String(v).trim() !== '' && Number.isFinite(n) && Math.abs(n) <= max ? n : null; };
@@ -588,11 +613,18 @@ function renderToken() {
 }
 
 function renderThresholds() {
-  const t = S.settings.thresholds;
-  $('thForm').innerHTML = Object.keys(DEFAULT_THRESHOLDS).map(k => typeof DEFAULT_THRESHOLDS[k] === 'boolean'
-    ? `<label>${TH_LABELS[k]}<select data-th="${k}"><option value="false">nie</option><option value="true" ${t[k] ? 'selected' : ''}>tak</option></select></label>`
-    : `<label>${TH_LABELS[k]}<input type="number" step="any" data-th="${k}" value="${t[k]}"></label>`).join('');
-  thDirty = false;
+  const hub = S.hubs.find(h => h.id === thHub); if (!hub) thHub = ''; // obiekt mógł zostać usunięty na innym urządzeniu
+  const shared = S.settings.thresholds, t = hub ? sync.ownMinima(hub) : shared, word = v => v ? 'tak' : 'nie';
+  $('thFor').innerHTML = `<option value="">Wspólne, dla wszystkich obiektów</option>` + S.hubs.map(h => `<option value="${h.id}" ${h.id === thHub ? 'selected' : ''}>${esc(h.name)}${Object.keys(sync.ownMinima(h)).length ? ' (własne)' : ''}</option>`).join('');
+  $('thHint').textContent = hub ? 'Wpisz tylko to, co ma być inne niż we wspólnych minimach. Puste pole i „jak wspólne” oznaczają wspólną wartość.' : 'Obowiązują wszędzie, gdzie obiekt nie ma własnych. Aby ustawić własne, wybierz obiekt z listy.';
+  $('thReset').textContent = hub ? 'Usuń własne minima' : 'Przywróć domyślne';
+  $('thForm').innerHTML = Object.keys(DEFAULT_THRESHOLDS).map(k => {
+    const own = hub && t[k] != null ? ' class="own"' : '';
+    return typeof DEFAULT_THRESHOLDS[k] === 'boolean'
+      ? `<label${own}>${TH_LABELS[k]}<select data-th="${k}">${hub ? `<option value="">jak wspólne (${word(shared[k])})</option>` : ''}${[true, false].map(v => `<option value="${v}" ${t[k] === v ? 'selected' : ''}>${word(v)}</option>`).join('')}</select></label>`
+      : `<label${own}>${TH_LABELS[k]}<input type="number" step="any" data-th="${k}" value="${t[k] ?? ''}"${hub ? ` placeholder="wspólne: ${shared[k]}"` : ''}></label>`;
+  }).join('');
+  thDirty = false; showStatus();
 }
 function renderHubList() {
   $('hubList').innerHTML = S.hubs.map((h, i) => `<div class="form"><input data-hn="${i}" value="${esc(h.name)}" style="flex:1">
@@ -602,8 +634,9 @@ function renderHubList() {
   const val = (k, i) => $('hubList').querySelector(`[data-${k}="${i}"]`).value;
   $('hubList').querySelectorAll('[data-hsave]').forEach(b => b.onclick = () => {
     const i = +b.dataset.hsave, name = val('hn', i).trim(), lat = coord(val('hlat', i), 90), lon = coord(val('hlon', i), 180);
-    if (!name || lat == null || lon == null) { $('hubStatus').textContent = 'Nie zapisano. Podaj nazwę i poprawne współrzędne.'; $('hubStatus').className = 'small c2'; return; }
-    changeHub({ id: list[i].id, name, lat, lon });
+    if (!name || lat == null || lon == null) { putMsg('hubStatus', ['Nie zapisano. Podaj nazwę i poprawne współrzędne.', 'c2']); return; }
+    const { min } = S.hubsAll.find(h => h.id === list[i].id) || {};
+    changeHub({ id: list[i].id, name, lat, lon, ...(min ? { min } : {}) });
   });
   $('hubList').querySelectorAll('[data-hdel]').forEach(b => b.onclick = () => {
     const h = list[+b.dataset.hdel];
@@ -662,12 +695,21 @@ $('repCsv').onclick = async () => store.download('raporty_pilotow.csv', store.to
 $('thSave').onclick = () => {
   const t = {};
   for (const i of document.querySelectorAll('[data-th]')) {
-    if (i.tagName !== 'SELECT' && (i.value.trim() === '' || !Number.isFinite(+i.value))) { syncMsg(`Nie zapisano. Wpisz liczbę w polu: ${TH_LABELS[i.dataset.th]}`, 'c2'); i.focus(); return; }
+    if (thHub && i.value.trim() === '' && !i.validity.badInput) continue; // puste = jak wspólne
+    if (i.tagName !== 'SELECT' && (i.value.trim() === '' || !Number.isFinite(+i.value))) { putMsg('thStatus', [`Nie zapisano. Wpisz liczbę w polu: ${TH_LABELS[i.dataset.th]}`, 'c2']); i.focus(); return; }
     t[i.dataset.th] = i.tagName === 'SELECT' ? i.value === 'true' : +i.value;
   }
-  saveThresholds(t);
+  if (thHub) saveHubMinima(t); else saveThresholds(t);
 };
+function saveHubMinima(min) {
+  thDirty = false; status.hub = ['Zapisuję…', 'muted'];
+  changeHub({ ...S.hubsAll.find(h => h.id === thHub), min });
+}
 $('thForm').oninput = () => { thDirty = true; };
+$('thFor').onchange = e => {
+  if (thDirty && !confirm('Masz niezapisane zmiany minimów. Porzucić je?')) { e.target.value = thHub; return; }
+  thHub = e.target.value; renderThresholds();
+};
 $('ghConnect').onclick = async () => {
   const token = $('ghToken').value.trim(); if (!token) { $('ghToken').focus(); return; }
   $('ghMsg').textContent = 'Sprawdzam klucz…'; $('ghMsg').className = 'small muted';
@@ -683,7 +725,7 @@ $('ghConnect').onclick = async () => {
 };
 $('ghDisconnect').onclick = () => { store.saveToken(''); renderToken(); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncAll(); checkVersion(); } });
-$('thReset').onclick = () => { saveThresholds({ ...DEFAULT_THRESHOLDS }); renderThresholds(); };
+$('thReset').onclick = () => { if (thHub) return saveHubMinima({}); saveThresholds({ ...DEFAULT_THRESHOLDS }); renderThresholds(); };
 $('hubAdd').onclick = () => {
   const name = (prompt('Nazwa lokalizacji', S.loc.name) || '').trim(); if (!name) return;
   changeHub({ id: 'h' + Date.now() + Math.random().toString(36).slice(2, 6), name, lat: +S.loc.lat.toFixed(5), lon: +S.loc.lon.toFixed(5) });

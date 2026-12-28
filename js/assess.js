@@ -92,7 +92,8 @@ export function assess(w, th, alt = 120) {
   // Wiatr
   if (wind >= th.windNogo) add(2, 'wiatr', `wiatr do ${alt} m: ${wind.toFixed(1)} m/s (≥ ${th.windNogo})`);
   else if (wind >= th.windWarn) add(1, 'wiatr', `wiatr do ${alt} m: ${wind.toFixed(1)} m/s (≥ ${th.windWarn})`);
-  if (gust >= th.gustNogo) add(2, 'porywy', `porywy ${gust.toFixed(1)} m/s (≥ ${th.gustNogo})`);
+  if (th.gustOn === false) { /* tylko wiatr stały */ }
+  else if (gust >= th.gustNogo) add(2, 'porywy', `porywy ${gust.toFixed(1)} m/s (≥ ${th.gustNogo})`);
   else if (gust >= th.gustWarn) add(1, 'porywy', `porywy ${gust.toFixed(1)} m/s (≥ ${th.gustWarn})`);
 
   // Opad i zjawiska
@@ -122,13 +123,15 @@ export function assess(w, th, alt = 120) {
   }
 
   // Punkt rosy: kondensacja / oblodzenie
-  const sp = spreadState(w.temp, w.dew, th);
-  if (sp?.level) add(sp.level, sp.level === 2 ? 'oblodzenie' : 'kondensacja', `T–Td ${sp.spread.toFixed(1)}°C ${sp.cold ? `przy ${w.temp.toFixed(1)}°C – ` : '– '}${sp.label}`);
+  // Przy wyłączonej wilgotności sama kondensacja jest tylko informacją (poziom 0), oblodzenie ocenia się zawsze.
+  const sp = spreadState(w.temp, w.dew, th), humOff = th.humOn === false;
+  if (sp?.level) add(humOff && sp.level === 1 ? 0 : sp.level, sp.level === 2 ? 'oblodzenie' : 'kondensacja', `T–Td ${sp.spread.toFixed(1)}°C ${sp.cold ? `przy ${w.temp.toFixed(1)}°C – ` : '– '}${sp.label}`);
 
   // Wilgotność
-  if (w.hum != null) {
-    if (w.hum >= th.humNogo) add(2, 'wilgotność', `wilgotność ${Math.round(w.hum)}%`);
-    else if (w.hum >= th.humWarn) add(1, 'wilgotność', `wilgotność ${Math.round(w.hum)}%`);
+  const icy = w.temp != null && Math.round(w.temp * 10) / 10 <= th.icingTemp;
+  if (w.hum != null && (!humOff || icy)) {
+    const lv = w.hum >= th.humNogo ? 2 : w.hum >= th.humWarn ? 1 : 0, text = `wilgotność ${Math.round(w.hum)}%`;
+    if (lv) add(lv, ...(humOff ? ['oblodzenie', `${text} przy ${w.temp.toFixed(1)}°C – ryzyko oblodzenia`] : ['wilgotność', text]));
   }
 
   // Noc (informacyjnie lub WARUNKOWO)

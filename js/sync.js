@@ -1,29 +1,35 @@
 // Dane wspólne dla wszystkich przeglądarek, na gałęzi `data` repozytorium:
 //   settings.json – minima, hubs.json – lokalizacje.
 // Odczyt jest publiczny. Zapis wymaga klucza GitHub, który użytkownik wkleja na swoim urządzeniu (nigdy w kodzie).
-import { DEFAULT_THRESHOLDS } from './config.js';
+import { DEFAULT_THRESHOLDS, DEFAULT_HUB_MINIMA } from './config.js';
 
 const BRANCH = 'data';
 const api = (repo, file) => `https://api.github.com/repos/${repo}/contents/${file}`;
 
-// Tylko znane minima o właściwym typie; braki uzupełniają wartości domyślne.
-export function cleanThresholds(t) {
-  const out = { ...DEFAULT_THRESHOLDS };
-  for (const k of Object.keys(out)) {
+// Własne minima obiektu: tylko znane pola o właściwym typie, w stałej kolejności. Brak pola = obowiązuje wspólne.
+export function cleanMinima(t) {
+  const out = {};
+  for (const [k, d] of Object.entries(DEFAULT_THRESHOLDS)) {
     const v = t?.[k];
-    if (typeof v === typeof out[k] && (typeof v !== 'number' || Number.isFinite(v))) out[k] = v;
+    if (typeof v === typeof d && (typeof v !== 'number' || Number.isFinite(v))) out[k] = v;
   }
   return out;
 }
+// Wspólne minima: braki uzupełniają wartości domyślne.
+export const cleanThresholds = t => ({ ...DEFAULT_THRESHOLDS, ...cleanMinima(t) });
 
-// Lokalizacja: { id, name, lat, lon, u } albo ślad po usuniętej { id, del: true, u }. u = czas zmiany (ISO), brak = wartość startowa.
+// Minima własne obiektu (zapisane w aplikacji, a bez zapisu startowe) i minima obowiązujące = wspólne + własne.
+export const ownMinima = hub => hub?.min ?? DEFAULT_HUB_MINIMA[hub?.id] ?? {};
+export const minimaFor = (hub, shared) => ({ ...shared, ...ownMinima(hub) });
+
+// Lokalizacja: { id, name, lat, lon, min, u } (min = własne minima, {} = same wspólne) albo ślad po usuniętej { id, del: true, u }. u = czas zmiany (ISO), brak = wartość startowa.
 export function cleanHubs(list) {
   const okNum = (v, max) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max;
   return (Array.isArray(list) ? list : []).filter(h => h && /^[\w-]{1,40}$/.test(h.id)).map(h => {
     const u = typeof h.u === 'string' ? { u: h.u } : {};
     if (h.del) return { id: h.id, del: true, ...u };
     if (typeof h.name !== 'string' || !h.name.trim() || !okNum(h.lat, 90) || !okNum(h.lon, 180)) return null;
-    return { id: h.id, name: h.name.trim().slice(0, 80), lat: h.lat, lon: h.lon, ...u };
+    return { id: h.id, name: h.name.trim().slice(0, 80), lat: h.lat, lon: h.lon, ...(h.min && typeof h.min === 'object' ? { min: cleanMinima(h.min) } : {}), ...u };
   }).filter(Boolean);
 }
 
