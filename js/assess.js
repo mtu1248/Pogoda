@@ -103,6 +103,12 @@ export function assess(w, th, alt = 120) {
   }
   if (w.precipProb != null && w.precipProb >= th.precipProbWarn && !(w.precip >= th.precipWarn))
     add(1, 'opad', `prawdopodobieństwo opadu ${w.precipProb}%`);
+  // Opad z depeszy METAR: znamy klasę natężenia, nie ilość (rate = dolna granica klasy).
+  if (w.rain) {
+    const lv = w.rain.rate >= th.precipNogo ? 2 : w.rain.rate >= th.precipWarn ? 1 : 0;
+    if (lv) add(lv, 'opad', w.rain.text);
+  }
+  if (w.near) add(1, w.near.param, w.near.text);
   if (STORM.has(w.code)) add(2, 'burza', WMO_PL[w.code]);
   if (SNOW.has(w.code)) add(2, 'śnieg', WMO_PL[w.code]);
   if (FREEZING.has(w.code)) add(2, 'oblodzenie', WMO_PL[w.code]);
@@ -130,7 +136,7 @@ export function assess(w, th, alt = 120) {
   // Wilgotność
   const icy = w.temp != null && Math.round(w.temp * 10) / 10 <= th.icingTemp;
   if (w.hum != null && (!humOff || icy)) {
-    const lv = w.hum >= th.humNogo ? 2 : w.hum >= th.humWarn ? 1 : 0, text = `wilgotność ${Math.round(w.hum)}%`;
+    const lv = w.hum >= th.humNogo ? 2 : w.hum >= th.humWarn ? 1 : 0, text = w.humCalc ? `wilgotność ok. ${Math.round(w.hum)}% (z T i Td)` : `wilgotność ${Math.round(w.hum)}%`;
     if (lv) add(lv, ...(humOff ? ['oblodzenie', `${text} przy ${w.temp.toFixed(1)}°C – ryzyko oblodzenia`] : ['wilgotność', text]));
   }
 
