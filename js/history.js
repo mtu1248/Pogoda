@@ -1,5 +1,6 @@
 // Ocena minionego okresu: model + pomiary z archiwum, godzina po godzinie. Wspólne dla Historii i raportu wszystkich lokalizacji. Bez DOM.
 import { AIRPORTS, IMGW_SYNOP } from './config.js';
+import { ICING_WARN, icingRange } from './icing.js';
 import { assess, haversine, nearest, obsWithProfile, omToHours } from './assess.js';
 import * as src from './sources.js';
 
@@ -46,13 +47,13 @@ export function nearestFrom(list, lat, lon, n) {
 }
 
 const dayCache = new Map(); // zamknięte dni już się nie zmieniają
-async function archiveDay(repo, day) {
-  const k = repo + day;
+async function archiveDay(repo, day, fetchDay = src.fetchCollectedDay, closeAfter = H) {
+  const k = fetchDay.name + repo + day;
   if (dayCache.has(k)) return dayCache.get(k);
   let snaps;
-  try { snaps = await src.fetchCollectedDay(repo, day); }
+  try { snaps = await fetchDay(repo, day); }
   catch (e) { if (e.message !== 'HTTP 404') throw e; snaps = []; } // 404 = z tego dnia nie ma archiwum
-  if (day < iso(Date.now() - H).slice(0, 10)) dayCache.set(k, snaps);
+  if (day < iso(Date.now() - closeAfter).slice(0, 10)) dayCache.set(k, snaps);
   return snaps;
 }
 const airportsNear = l => nearest(AIRPORTS, l.lat, l.lon, 4).filter(a => a.dist <= 80);
@@ -60,12 +61,33 @@ const airportsNear = l => nearest(AIRPORTS, l.lat, l.lon, 4).filter(a => a.dist 
 // Jedno pobranie dla wszystkich lokalizacji: migawki zbieracza + METAR z archiwum IEM (dla każdego dnia).
 export async function loadArchive(repo, locs, from, to) {
   const days = utcDays(from, to), icaos = [...new Set(locs.flatMap(airportsNear).map(a => a.icao))], errs = [];
-  const [metars, ...parts] = await Promise.allSettled([
+  const [icing, metars, ...parts] = await Promise.allSettled([
+    // przebieg sięga ok. 21 h naprzód, więc potrzebny jest też poprzedni dzień
+    Promise.all([addDays(days[0], -1), ...days].map(d => archiveDay(repo, d, src.fetchIcingDay, 8 * H))),
+   
     icaos.length ? src.fetchMetarHistory(icaos, days[0], days.at(-1)) : [], ...days.map(d => archiveDay(repo, d))]);
   if (metars.status === 'rejected') errs.push('archiwum METAR: ' + metars.reason.message);
   const bad = parts.find(p => p.status === 'rejected');
   if (bad) errs.push('archiwum IMGW i Piotrkowa: ' + bad.reason.message);
-  return { snaps: parts.flatMap(p => p.value || []), metars: metars.value || [], errs };
+  if (icing.status === 'rejected') errs.push('zapis prognoz oblodzenia: ' + icing.reason.message);
+  return { icing: (icing.value || []).flat(), snaps: parts.flatMap(p => p.value || []), metars: metars.value || [], errs };
+}
+
+// Ryzyko oblodzenia, które IMGW podawał przed daną godziną: z najnowszego przebiegu zapisanego przed jej początkiem.
+export function withPastIcing({ lat, lon }, hours, runsSaved = []) {
+  const list = runsSaved.map(r => ({ run: Date.parse(r.run), saved: Date.parse(r.saved), v: r.pts.find(p => haversine(lat, lon, p.lat, p.lon) < 2)?.v })).filter(r => r.v).sort((a, b) => b.run - a.run);
+  if (!list.length) return hours;
+  const by = new Map();
+  for (const r of [...list].reverse()) r.v.forEach((c, i) => { const t = r.run + i * H; if (c != null && r.saved <= t) by.set(hourKey(warsaw(new Date(t))), c); });
+  return hours.map(h => by.has(hourKey(h.time)) ? { ...h, icing: by.get(hourKey(h.time)) } : h);
+}
+// Jedno zdanie do raportu: czy pilot miał ostrzeżenie o oblodzeniu.
+export function icingNote(hours) {
+  const got = hours.map(h => h.model?.icing).filter(c => c != null), warned = got.filter(c => c >= ICING_WARN);
+  if (!got.length) return { warned: false, text: 'Prognoza oblodzenia IMGW: brak zapisu dla tego okresu.' };
+  const part = got.length < hours.length ? ` Zapis obejmuje ${got.length} z ${hours.length} h.` : '';
+  return warned.length ? { warned: true, text: `IMGW ostrzegał o oblodzeniu do 450 m przez ${warned.length} h, ryzyko do ${icingRange(Math.max(...warned)).replace(/^.*–/, '')}.${part}` }
+    : { warned: false, text: `IMGW nie ostrzegał o oblodzeniu do 450 m.${part}` };
 }
 
 export async function loadModel(loc, from, to, model) {

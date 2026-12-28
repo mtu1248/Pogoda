@@ -229,6 +229,12 @@ export async function fetchCollectedDay(repo, ymd) {
   return txt.split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 }
 
+// Zapisane prognozy oblodzenia IMGW (przebiegi z danego dnia UTC), patrz collector/icing.mjs.
+export async function fetchIcingDay(repo, ymd) {
+  const [y, m] = ymd.split('-');
+  return (await getText(`${rawBase(repo)}archive/${y}/${m}/icing-${ymd}.jsonl`)).split('\n').filter(Boolean).map(l => JSON.parse(l));
+}
+
 // Stacja lotniska Piotrków. Wiatr = średnia 10-min; poryw tylko z METAR albo gdy chwilowy wyraźnie przekracza średnią.
 // Gdy depesza na stacji jest starsza niż 90 min, stacja stoi: podajemy czas depeszy, więc pomiar nie wejdzie do oceny.
 export function piotrkowToObs(p) {

@@ -1,7 +1,7 @@
 import { APP_VERSION, AIRPORTS, EPPT, DEFAULT_SETTINGS, DEFAULT_THRESHOLDS, IMGW_ATTRIBUTION } from './config.js';
 import { assess, spreadState, omToHours, obsWithProfile, windProfile, LEVEL_NAME, WMO_PL, fmtVis, nearest, haversine } from './assess.js';
 import { newestMetars } from './metar.js';
-import { NEAR_KM, addDays, addHours, archiveObs, hourKey, loadArchive, loadModel, nearestFrom, ratePeriod, rates, recentNights, warsaw } from './history.js';
+import { NEAR_KM, addDays, addHours, archiveObs, hourKey, icingNote, loadArchive, loadModel, nearestFrom, ratePeriod, rates, recentNights, warsaw, withPastIcing } from './history.js';
 import { AHEAD, BACK, axis, fitLabels, futureCell, lane, nextWindow, pastCell, series, window30 } from './timeline.js';
 import { ICING_PAGE, ICING_WARN, fetchIcing, icingName, icingRange, riskAt } from './icing.js';
 import { GAMET_PAGE, fetchGamet, fetchWarnings, gametFor, gametIce, sectorAt } from './gamet.js';
@@ -130,7 +130,7 @@ async function loadAviation() {
   air.data = { ice: take(ice, 'mapa oblodzenia', old.ice), gamet: take(gamet, 'GAMET', old.gamet), warn: take(warn, 'AIRMET i SIGMET', null) };
   renderAll();
 }
-// Ryzyko z mapy IMGW dla godzin od teraz. Minionych nie ruszamy: raport nocy nie ma archiwum map, a oceny mają się zgadzać.
+// Ryzyko z mapy IMGW dla godzin od teraz. Minione biorą zapis ze zbieracza (withPastIcing), tak samo jak raport nocy.
 function withIcing({ lat, lon }, hours) {
   const ice = S.air?.data.ice; if (!ice) return hours;
   const k = hourKey(warsaw()), by = new Map(ice.map(f => [hourKey(warsaw(f.time)), f]));
@@ -380,7 +380,7 @@ async function runHistory() {
   $('histOut').innerHTML = '<div class="card">Pobieram…</div>';
   const [mod, archive] = await Promise.all([loadModel(loc, from, to, S.settings.model).catch(e => e), loadArchive(S.settings.repo, [loc], from, to)]);
   if (seq !== runHistory.seq) return;
-  const modelErr = mod instanceof Error ? mod.message : null, mh = modelErr ? [] : mod;
+  const modelErr = mod instanceof Error ? mod.message : null, mh = modelErr ? [] : withPastIcing(loc, mod, archive.icing);
   const obs = archiveObs(loc, archive, mh, from, to, th, alt), rated = obs.filter(rates), obsCnt = [0, 0, 0];
   rated.forEach(o => obsCnt[o.a.level]++);
   const r = ratePeriod(mh, obs, from, to, th, alt), model = r.hours.map(h => h.model).filter(Boolean);
@@ -395,6 +395,7 @@ async function runHistory() {
       ${model.length ? `<p class="small">Sam model: ${LEVEL_NAME.map((n, i) => `${n} ${mCnt[i]} h`).join(', ')}</p>` : `<p class="c1">Model: ${esc(modelErr || 'brak danych')}</p>`}
       <p class="small">Odczyty pomiarów (${rated.length}): ${LEVEL_NAME.map((n, i) => `${n} ${obsCnt[i]}`).join(', ')}</p>
       ${r.why.length ? `<p>Główne przyczyny: ${esc(whyText(r))}</p>` : ''}
+      <p class="small${icingNote(r.hours).warned ? ' c1' : ''}">${icingNote(r.hours).text}</p>
       <p class="small muted">${esc(basis(r))} ${differ(r)} Dalsze stacje są w tabeli, ale nie wchodzą do oceny.${ownNote(hubOf(loc), ' ')}</p>
       ${archive.errs.length ? `<p class="small c1">Nie udało się pobrać: ${esc(archive.errs.join('; '))}</p>` : ''}
       <div class="form"><button class="primary" id="hSave">Zapisz weryfikację pilota</button><button class="ghost" id="hCsv">CSV godzinowe</button></div>
@@ -429,7 +430,7 @@ function renderTable() {
   for (const h of S.hubs) {
     const r = S.hubRate[h.id]; if (!r) continue;
     const th = minimaAt(h); lim[h.id] = series(th);
-    const past = ratePeriod(r.model, archiveObs(h, arch, r.model, from, k, th, alt), from, k, th, alt).hours.map(pastCell);
+    const old = withPastIcing(h, r.model, arch.icing), past = ratePeriod(old, archiveObs(h, arch, old, from, k, th, alt), from, k, th, alt).hours.map(pastCell);
     tl[h.id] = window30(now, [...past, ...r.hours.slice(0, AHEAD).map((x, i) => futureCell(x, i ? null : r.why))]);
   }
   const all = Object.values(tl), max = Math.max(...Object.values(lim).map(s => s.limit * 1.25), ...Object.entries(tl).flatMap(([id, cs]) => cs.flatMap(c => [c[lim[id].v] || 0, c[lim[id].m] || 0])));
@@ -503,7 +504,7 @@ async function runReport() {
   if (seq !== repSeq) return;
   const errs = [...archive.errs], bad = models.find(m => m instanceof Error); if (bad) errs.push('model: ' + bad.message);
   const rows = hubs.map((h, i) => {
-    const th = minimaAt(h), mh = models[i] instanceof Error ? [] : models[i], obs = archiveObs(h, archive, mh, from, to, th, alt), rated = obs.filter(rates);
+    const th = minimaAt(h), mh = models[i] instanceof Error ? [] : withPastIcing(h, models[i], archive.icing), obs = archiveObs(h, archive, mh, from, to, th, alt), rated = obs.filter(rates);
     return { loc: h, from, to, alt, r: ratePeriod(mh, obs, from, to, th, alt), obsN: rated.length, obsNogo: rated.filter(o => o.a.level === 2).length };
   });
   if (bad) S.rep = null; // przy następnym wejściu spróbuj ponownie
@@ -515,7 +516,7 @@ async function runReport() {
     ${rows.map((x, i) => { const r = x.r, v = r.verdict; return `<details class="ldet"><summary class="lrow">
       <div><b>${esc(x.loc.name)}</b><br><span class="ver ${v.key}">${MARK[v.key]} ${v.label}</span></div>
       ${hourStrip(r.hours, h => h.oLevel != null, h => h.oLevel != null ? ' (pomiar)' : h.level != null ? ' (model)' : '')}
-      <div class="small"><b>${esc(v.text)}</b>${r.why.length ? `<br>Przeszkadzało: ${esc(whyText(r))}` : ''}<br><span class="${r.measured ? 'muted' : 'c1'}">${esc(basis(r))}</span>${r.differ ? `<br><span class="c1">${differ(r)}</span>` : ''}${ownNote(x.loc, '<br>')}</div></summary>
+      <div class="small"><b>${esc(v.text)}</b>${r.why.length ? `<br>Przeszkadzało: ${esc(whyText(r))}` : ''}<br><span class="${r.measured ? 'muted' : 'c1'}">${esc(basis(r))}</span>${r.differ ? `<br><span class="c1">${differ(r)}</span>` : ''}<br><span class="${icingNote(r.hours).warned ? 'c1' : 'muted'}">${icingNote(r.hours).text}</span>${ownNote(x.loc, '<br>')}</div></summary>
       <div class="scroll"><table class="tbl"><tr><th>Godz.</th><th>Ocena</th><th>Model</th><th>Pomiary</th><th class="l">Przyczyny</th></tr>
       ${r.hours.map(h => `<tr class="${h.level == null ? '' : 'bg' + h.level}"><td>${dayLabel(h.time)} ${hh(h.time)}</td><td>${h.level == null ? '–' : pill(h.level)}</td><td>${LEVEL_NAME[h.mLevel] || '–'}</td><td>${LEVEL_NAME[h.oLevel] || '–'}</td>
         <td class="l small">${hourWhy(h)}</td></tr>`).join('')}</table></div>
