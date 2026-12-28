@@ -50,6 +50,7 @@ button.danger{background:none;border:1px solid var(--nogo);color:var(--nogo);bor
 .form label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 .thgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
 .thgrid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.thgrid{align-items:end}.thgrid .own{color:var(--fg);font-weight:700}.thgrid .own>*{border-color:var(--acc);border-width:2px}#thFor{max-width:100%}
 .big{font-size:28px;font-weight:800;padding:10px 14px;border-radius:12px;display:inline-block}
 .reasons{margin:10px 0 0;padding-left:18px}.reasons li{margin:3px 0}
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:12px}
@@ -114,6 +115,7 @@ footer{padding:12px 16px 24px;text-align:center}
 .tl-row{display:grid;grid-template-columns:210px minmax(0,1fr) 250px;gap:0 18px;align-items:center;border-top:1px solid var(--line)}
 .tl-row.head{border:0}
 .tl-name{display:block;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:4px 0;cursor:pointer}
+.tl-ser{display:block;margin-top:3px}
 .tl-name:hover{color:var(--acc)}
 .tl-ax{position:relative;height:30px;font-size:12px;color:var(--muted)}
 .tl-ax span{position:absolute;bottom:5px;transform:translateX(-50%);white-space:nowrap}
@@ -140,7 +142,7 @@ footer{padding:12px 16px 24px;text-align:center}
 @media (max-width:900px){
   .tl-row{grid-template-columns:minmax(0,1fr);padding:10px 0 4px}.tl-row.head{position:sticky;top:calc(47px + env(safe-area-inset-top));z-index:5;background:var(--card);padding:0}
   .tl-row.head>div:empty{display:none}
-  .tl-id{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .tl-id{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 8px}.tl-id .tl-name{flex:1}.tl-ser{flex-basis:100%;margin:0}
   .tl-win{order:1;flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 8px;padding-bottom:4px}.tl{order:2}.tl-win .muted{flex-basis:100%}
   .tl-ax .x3,.tl-ax .hidm{display:none}
 }

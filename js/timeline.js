@@ -8,15 +8,15 @@ const SIGN = ['✓', '!', '✕'], pct = i => +(100 * i / SPAN).toFixed(3);
 // Godzina w jednym kształcie dla przeszłości i prognozy.
 const params = (list, level) => [...new Set(list.filter(r => r.level === level).map(r => r.param))];
 export function pastCell(h) {
-  const xs = [h.model, ...h.obs].filter(Boolean), all = xs.flatMap(x => x.a.reasons), gusts = h.obs.filter(o => o.wind10 != null).map(o => o.a.gust);
+  const xs = [h.model, ...h.obs].filter(Boolean), all = xs.flatMap(x => x.a.reasons), seen = h.obs.filter(o => o.wind10 != null), max = k => seen.length ? Math.max(...seen.map(o => o.a[k])) : null;
   const worst = h.obs.find(o => o.a.level === h.oLevel);
-  return { time: h.time, level: h.level, params: h.level ? params(all, h.level) : [], gust: h.model?.a.gust ?? null, measured: gusts.length ? Math.max(...gusts) : null,
+  return { time: h.time, level: h.level, params: h.level ? params(all, h.level) : [], gust: h.model?.a.gust ?? null, measured: max('gust'), wind: h.model?.a.wind ?? null, measuredWind: max('wind'),
     night: h.model?.isDay === 0, from: h.oLevel == null ? 'model' : `model i pomiary (${[...new Set(h.obs.map(o => o.station))].join(', ')})`,
     text: [...new Set([h.model, worst].filter(Boolean).flatMap(x => x.a.reasons.filter(r => r.level === h.level && r.level > 0).map(r => r.text)))] };
 }
 export const futureCell = (h, why) => {
   const rs = (why || h.a.reasons).filter(r => r.level === h.level && r.level > 0);
-  return { time: h.time, level: h.level, params: params(rs, h.level), gust: h.a.gust, measured: null, night: h.isDay === 0, from: why ? 'model i świeże pomiary' : 'prognoza', text: [...new Set(rs.map(r => r.text))] };
+  return { time: h.time, level: h.level, params: params(rs, h.level), gust: h.a.gust, measured: null, wind: h.a.wind, measuredWind: null, night: h.isDay === 0, from: why ? 'model i świeże pomiary' : 'prognoza', text: [...new Set(rs.map(r => r.text))] };
 };
 
 // Kolejne godziny o tej samej ocenie jako jeden odcinek; przeszłość i przyszłość osobno.
@@ -53,15 +53,18 @@ export function axis(cells, now, dayLabel) {
   }).join('')}<b class="tl-now" style="left:${t}%">${now.slice(11, 16)}</b></div>`;
 }
 
-// Jedna lokalizacja: porywy z minimum NIELOTNE, kropki pomiarów i pasek oceny.
-export function lane(cells, now, limit, max) {
-  const y = v => +(100 - 100 * Math.min(v, max) / max).toFixed(2);
-  const pts = cells.map((c, i) => c.gust == null ? null : [i + .5, y(c.gust)]).filter(Boolean);
+// Co pokazuje wykres obiektu i do którego minimum się odnosi.
+export const series = th => th.gustOn === false ? { v: 'wind', m: 'measuredWind', limit: th.windNogo } : { v: 'gust', m: 'measured', limit: th.gustNogo };
+
+// Jedna lokalizacja: porywy (albo wiatr stały) z minimum NIELOTNE, kropki pomiarów i pasek oceny.
+export function lane(cells, now, { v, m, limit }, max) {
+  const y = x => +(100 - 100 * Math.min(x, max) / max).toFixed(2);
+  const pts = cells.map((c, i) => c[v] == null ? null : [i + .5, y(c[v])]).filter(Boolean);
   const line = pts.map(p => p.join(',')).join(' ');
   const nights = segments(cells.map(c => ({ level: c.night ? 1 : 0, params: [] }))).filter(s => s.level);
   return `<div class="tl-bg">${nights.map(s => `<i style="left:${pct(s.i)}%;width:${pct(s.n)}%"></i>`).join('')}</div>
     <div class="tl-g"><svg viewBox="0 0 ${SPAN} 100" preserveAspectRatio="none" aria-hidden="true">${pts.length ? `<polygon points="${pts[0][0]},100 ${line} ${pts.at(-1)[0]},100"/><polyline points="${line}"/>` : ''}</svg>
-      <u style="top:${y(limit)}%"></u>${cells.map((c, i) => c.measured == null ? '' : `<em style="left:${pct(i + .5)}%;top:${y(c.measured)}%"></em>`).join('')}</div>
+      <u style="top:${y(limit)}%"></u>${cells.map((c, i) => c[m] == null ? '' : `<em style="left:${pct(i + .5)}%;top:${y(c[m])}%"></em>`).join('')}</div>
     <div class="tl-s">${segments(cells).map(s => `<span class="s${s.level ?? 'x'}${s.past ? ' past' : ''}" style="left:${pct(s.i)}%;width:${pct(s.n)}%"><b>${SIGN[s.level] ?? '–'}<i> ${s.label}</i></b></span>`).join('')}</div>
     <div class="tl-line" style="left:${pct(BACK + +now.slice(14, 16) / 60)}%"></div><div class="tl-cur hidden"></div>`;
 }
@@ -69,7 +72,7 @@ export function lane(cells, now, limit, max) {
 // 30 godzin od „teraz − 12 h”; brakujące godziny zostają puste.
 export function window30(now, cells) {
   const by = new Map(cells.map(c => [hourKey(c.time), c])), start = addHours(hourKey(now) + ':00', -BACK);
-  return Array.from({ length: SPAN }, (_, i) => { const time = addHours(start, i); return by.get(hourKey(time)) || { time, level: null, params: [], gust: null, measured: null, night: false, from: '', text: [] }; });
+  return Array.from({ length: SPAN }, (_, i) => { const time = addHours(start, i); return by.get(hourKey(time)) || { time, level: null, params: [], gust: null, measured: null, wind: null, measuredWind: null, night: false, from: '', text: [] }; });
 }
 
 // Etykieta odcinka znika, gdy się nie mieści: najpierw słowo, potem znak.

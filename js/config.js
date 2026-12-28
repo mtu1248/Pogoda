@@ -1,10 +1,11 @@
 // Konfiguracja domyślna. Wszystko, co użytkownik zmienia, ląduje w localStorage (store.js).
-export const APP_VERSION = '2.7.1';
+export const APP_VERSION = '2.9.0';
 
 // Minima. warn = WARUNKOWO, nogo = NIELOTNE.
 export const DEFAULT_THRESHOLDS = {
   windWarn: 8, windNogo: 12,          // m/s, średni wiatr na wysokości lotu (maks. w profilu 0..H)
   gustWarn: 10, gustNogo: 15,         // m/s, porywy na wysokości lotu
+  gustOn: true,                       // false = porywy nie wchodzą do oceny, liczy się tylko wiatr stały
   precipWarn: 0.1, precipNogo: 0.5,   // mm/h
   precipProbWarn: 60,                 // %
   tempMinNogo: -10, tempMinWarn: 0,   // °C
@@ -12,6 +13,7 @@ export const DEFAULT_THRESHOLDS = {
   spreadWarn: 3,                      // °C, T - Td, od której jest kondensacja (sama w sobie tylko WARUNKOWO)
   icingTemp: 0,                       // °C, kondensacja przy tej temp. i niższej = ryzyko oblodzenia (NIELOTNE)
   humWarn: 90, humNogo: 97,           // %
+  humOn: true,                        // false = wilgotność i kondensacja ograniczają tylko przy temp. ≤ icingTemp (oblodzenie)
   visWarn: 3000, visNogo: 1000,       // m (VLOS)
   nightIsWarn: false                  // czy noc obniża ocenę do WARUNKOWO
 };
@@ -28,6 +30,10 @@ export const DEFAULT_HUBS = [
   { id: 'debina',  name: 'Aquanet Dębina (Poznań)',      lat: 52.3720, lon: 16.9300 },
   { id: 'piotrkow',name: 'Piotrków Trybunalski',         lat: 51.4050, lon: 19.7030 }
 ];
+
+// Własne minima obiektów na start (Mario, 2026-12-28): loty także przy 100% wilgotności, jeśli nie grozi oblodzenie.
+// Obowiązują, dopóki ktoś nie zapisze minimów tego obiektu w aplikacji (pole `min` w hubs.json).
+export const DEFAULT_HUB_MINIMA = { warta: { humOn: false }, piotrkow: { humOn: false } };
 
 // Lotniska z METAR (współrzędne przybliżone).
 export const AIRPORTS = [
