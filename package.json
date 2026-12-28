@@ -1,2 +1,2 @@
-{ "name": "pogoda-bsp", "version": "2.9.1", "private": true, "type": "module",
-  "scripts": { "test": "node test/assess.test.mjs && node test/data.test.mjs && node test/metar.test.mjs && node test/history.test.mjs && node test/timeline.test.mjs && node test/minima.test.mjs", "start": "python3 -m http.server 8080" } }
+{ "name": "pogoda-bsp", "version": "2.10.0", "private": true, "type": "module",
+  "scripts": { "test": "node test/assess.test.mjs && node test/data.test.mjs && node test/metar.test.mjs && node test/history.test.mjs && node test/timeline.test.mjs && node test/minima.test.mjs && node test/icing.test.mjs && node test/icing-archive.test.mjs", "start": "python3 -m http.server 8080" } }

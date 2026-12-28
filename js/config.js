@@ -1,5 +1,5 @@
 // Konfiguracja domyślna. Wszystko, co użytkownik zmienia, ląduje w localStorage (store.js).
-export const APP_VERSION = '2.9.1';
+export const APP_VERSION = '2.10.0';
 
 // Minima. warn = WARUNKOWO, nogo = NIELOTNE.
 export const DEFAULT_THRESHOLDS = {

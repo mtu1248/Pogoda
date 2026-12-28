@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parsePiotrkow } from './piotrkow.mjs';
+import { saveIcing } from './icing.mjs';
+import { DEFAULT_HUBS } from '../js/config.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cfg = JSON.parse(fs.readFileSync(path.join(here, 'stations.json'), 'utf8'));
@@ -15,7 +17,7 @@ async function get(url, type = 'json', ms = 20000) {
   try {
     const r = await fetch(url, { signal: ctl.signal, headers: { 'User-Agent': 'pogoda-bsp-collector' } });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    return type === 'json' ? await r.json() : await r.text();
+    return type === 'json' ? await r.json() : type === 'bytes' ? new Uint8Array(await r.arrayBuffer()) : await r.text();
   } finally { clearTimeout(t); }
 }
 const dist = (a, b, c, d) => { const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); };
@@ -46,4 +48,11 @@ const d = snap.t.slice(0, 10), [y, m] = d.split('-');
 const dir = path.join(OUT, 'archive', y, m);
 fs.mkdirSync(dir, { recursive: true });
 fs.appendFileSync(path.join(dir, d + '.jsonl'), JSON.stringify(snap) + '\n');
+// Prognoza oblodzenia dla wspólnej listy lokalizacji. Błąd nie może zatrzymać zapisu pomiarów.
+try {
+  let hubs = DEFAULT_HUBS;
+  try { hubs = JSON.parse(fs.readFileSync(path.join(OUT, 'hubs.json'), 'utf8')).hubs.filter(h => !h.del); } catch { /* brak listy: domyślne */ }
+  console.log('oblodzenie:', await saveIcing(OUT, hubs, p => get('https://aviation-api.imgw.pl' + p, p.endsWith('.GIF') ? 'bytes' : 'json')));
+} catch (e) { console.log('::warning::oblodzenie IMGW:', e.message); }
+
 console.log('OK', snap.t, 'metar', snap.metar?.length, 'synop', snap.synop?.length, 'meteo', snap.meteo?.length, 'errors', snap.errors || {});
