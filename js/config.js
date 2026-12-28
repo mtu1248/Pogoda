@@ -1,5 +1,5 @@
 // Konfiguracja domyślna. Wszystko, co użytkownik zmienia, ląduje w localStorage (store.js).
-export const APP_VERSION = '2.10.0';
+export const APP_VERSION = '2.11.0';
 
 // Minima. warn = WARUNKOWO, nogo = NIELOTNE.
 export const DEFAULT_THRESHOLDS = {
@@ -18,7 +18,11 @@ export const DEFAULT_THRESHOLDS = {
   nightIsWarn: false                  // czy noc obniża ocenę do WARUNKOWO
 };
 
+// Model oceny do przełączania w aplikacji. Dane obu są zawsze pobierane i zapisywane, różni się tylko ocena.
+export const RATING_MODELS = { old: 'Poprzedni', icing: 'Z oblodzeniem IMGW' };
+
 export const DEFAULT_SETTINGS = {
+  rating: 'icing',            // model oceny (RATING_MODELS), wybór tej przeglądarki
   altitude: 60,               // m AGL, planowana maks. wysokość lotu
   repo: 'mtu1248/pogoda',     // repo z gałęzią `data` (zbieracz GitHub Actions)
   thresholds: { ...DEFAULT_THRESHOLDS }

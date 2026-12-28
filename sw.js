@@ -1,5 +1,5 @@
 // Podbijaj CACHE razem z APP_VERSION w js/config.js.
-const CACHE = 'pogoda-v2.10.0';
+const CACHE = 'pogoda-v2.11.0';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/assess.js', 'js/config.js', 'js/sources.js', 'js/store.js', 'js/sync.js', 'js/metar.js', 'js/history.js', 'js/timeline.js', 'js/icing.js', 'js/gamet.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'manifest.json', 'icons/icon-192.png', 'icons/icon-180.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });

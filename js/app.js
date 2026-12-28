@@ -1,4 +1,4 @@
-import { APP_VERSION, AIRPORTS, EPPT, DEFAULT_SETTINGS, DEFAULT_THRESHOLDS, IMGW_ATTRIBUTION } from './config.js';
+import { APP_VERSION, AIRPORTS, EPPT, DEFAULT_SETTINGS, DEFAULT_THRESHOLDS, IMGW_ATTRIBUTION, RATING_MODELS } from './config.js';
 import { assess, spreadState, omToHours, obsWithProfile, windProfile, LEVEL_NAME, WMO_PL, fmtVis, nearest, haversine } from './assess.js';
 import { newestMetars } from './metar.js';
 import { NEAR_KM, addDays, addHours, archiveObs, hourKey, icingNote, loadArchive, loadModel, nearestFrom, ratePeriod, rates, recentNights, warsaw, withPastIcing } from './history.js';
@@ -16,7 +16,9 @@ const setHubs = all => { S.hubsAll = all; S.hubs = all.filter(h => !h.del); };
 setHubs(S.hubsAll);
 // Obiekt pod wybranym miejscem i minima, które tam obowiązują (wspólne + własne obiektu). Każda ocena bierze minima stąd.
 const hubOf = l => l && (S.hubs.find(h => h.id === l.id) || S.hubs.find(h => haversine(h.lat, h.lon, l.lat, l.lon) < .05));
-const minimaAt = l => sync.minimaFor(hubOf(l), S.settings.thresholds);
+// icingOn = wybrany model oceny; dokładany tylko tutaj, więc nie trafia do zapisywanych minimów.
+const withIce = () => S.settings.rating !== 'old', ratingName = () => RATING_MODELS[withIce() ? 'icing' : 'old'];
+const minimaAt = l => ({ ...sync.minimaFor(hubOf(l), S.settings.thresholds), icingOn: withIce() });
 
 // ---------- czas ----------
 const DOW = ['nd', 'pn', 'wt', 'śr', 'cz', 'pt', 'sb'];
@@ -208,6 +210,17 @@ const futureHours = (n = 72) => { const k = hourKey(warsaw()); const i = S.hours
 const freshObs = obs => obs.filter(o => o.dist <= NEAR_KM && o.time && Date.now() - new Date(o.time) < 90 * 60000);
 
 // ---------- render ----------
+function renderRating() {
+  $('rating').innerHTML = `<span>Model oceny</span><div>${Object.entries(RATING_MODELS).map(([k, n]) => `<button data-rating="${k}" aria-pressed="${n === ratingName()}">${n}</button>`).join('')}</div>`;
+  $('rating').querySelectorAll('button').forEach(b => b.onclick = () => {
+    if (RATING_MODELS[b.dataset.rating] === ratingName()) return;
+    S.settings.rating = b.dataset.rating; store.saveSettings(S.settings); S.rep = null;
+    renderRating(); renderAll();
+    // Otwarty raport i Historia liczą się od nowa, żeby nie zostały w poprzednim modelu.
+    $('repOut').innerHTML = ''; if (tabOpen('rep')) runReport();
+    if ($('histOut').innerHTML) runHistory();
+  });
+}
 function renderAll() { renderNow(); renderForecast(); rateHubs(); }
 
 // Kafel T–Td: najgorszy przypadek z modelu i świeżych pomiarów (alarm > ocena > najmniejsza różnica).
@@ -318,7 +331,7 @@ function renderAviation() {
   const warn = d.warn == null ? '' : d.warn.length ? `<p class="c1"><b>AIRMET i SIGMET dla Polski:</b></p><div class="mono small">${d.warn.map(esc).join('<br><br>')}</div>` : '<p>AIRMET i SIGMET: brak ostrzeżeń dla Polski.</p>';
   $('imgwAir').innerHTML = `<p>${ice}</p>${hrs.length ? `<div class="strip">${hrs.slice(0, 16).map(h => `<div class="bg${h.icing >= ICING_WARN ? 1 : 0}"><b>${hh(h.time)}</b><br>${icingRange(h.icing)}</div>`).join('')}</div>` : ''}${gam}${warn}
     ${S.air?.errs.length ? `<p class="small c1">Nie udało się pobrać: ${esc(S.air.errs.join('; '))}.</p>` : ''}
-    <p class="muted small">Ryzyko odczytane z koloru mapy (najwyższe w promieniu ok. 5 km), od 30% daje WARUNKOWO. GAMET, AIRMET i SIGMET są informacją i nie wchodzą do oceny. ${IMGW_ATTRIBUTION}, dane przetworzone: ${link(ICING_PAGE, 'mapa oblodzenia')}, ${link(GAMET_PAGE, 'GAMET')}.</p>`;
+    <p class="muted small">Ryzyko odczytane z koloru mapy (najwyższe w promieniu ok. 5 km), ${withIce() ? 'od 30% daje WARUNKOWO' : 'w modelu „Poprzedni” nie wchodzi do oceny'}. GAMET, AIRMET i SIGMET są informacją i nie wchodzą do oceny. ${IMGW_ATTRIBUTION}, dane przetworzone: ${link(ICING_PAGE, 'mapa oblodzenia')}, ${link(GAMET_PAGE, 'GAMET')}.</p>`;
 }
 
 function renderForecast() {
@@ -362,6 +375,7 @@ const conclusion = r => `${r.verdict.label}. ${r.verdict.text}`;
 const basis = r => r.measured
   ? `Pomiary w ${r.measured} z ${r.hours.length} h: ${r.stations.map(s => `${s.station} (${f0(s.dist)} km)`).join(', ')}${r.measured < r.hours.length ? '. Reszta tylko z modelu' : ''}.`
   : `Tylko model, bez pomiarów do ${NEAR_KM} km.`;
+const iceOut = () => withIce() ? '' : ' Model „Poprzedni” nie bierze tego do oceny.';
 const differ = r => r.differ ? `Model i pomiary różnią się co do NIELOTNE w ${r.differ} h.` : '';
 const cntLine = c => `${pill(0)} ${c[0]} h &nbsp; ${pill(1)} ${c[1]} h &nbsp; ${pill(2)} ${c[2]} h`;
 // Okres kończy się najpóźniej teraz: przyszłe godziny to prognoza, nie historia.
@@ -385,17 +399,17 @@ async function runHistory() {
   rated.forEach(o => obsCnt[o.a.level]++);
   const r = ratePeriod(mh, obs, from, to, th, alt), model = r.hours.map(h => h.model).filter(Boolean);
   const mCnt = [0, 0, 0]; model.forEach(h => mCnt[h.a.level]++);
-  S.hist = { loc, from, to, alt, r, obsN: rated.length, obsNogo: obsCnt[2] };
+  S.hist = { loc, from, to, alt, rating: ratingName(), r, obsN: rated.length, obsNogo: obsCnt[2] };
 
   $('histOut').innerHTML = `
     <div class="card">
-      <h3>${esc(loc.name)} · ${from.replace('T', ' ')} – ${to.replace('T', ' ')} · do ${alt} m</h3>
+      <h3>${esc(loc.name)} · ${from.replace('T', ' ')} – ${to.replace('T', ' ')} · do ${alt} m · model: ${ratingName()}</h3>
       <p><b>${esc(conclusion(r))}</b></p>
       <p>Łącznie: ${cntLine(r.cnt)}</p>
       ${model.length ? `<p class="small">Sam model: ${LEVEL_NAME.map((n, i) => `${n} ${mCnt[i]} h`).join(', ')}</p>` : `<p class="c1">Model: ${esc(modelErr || 'brak danych')}</p>`}
       <p class="small">Odczyty pomiarów (${rated.length}): ${LEVEL_NAME.map((n, i) => `${n} ${obsCnt[i]}`).join(', ')}</p>
       ${r.why.length ? `<p>Główne przyczyny: ${esc(whyText(r))}</p>` : ''}
-      <p class="small${icingNote(r.hours).warned ? ' c1' : ''}">${icingNote(r.hours).text}</p>
+      <p class="small${icingNote(r.hours).warned ? ' c1' : ''}">${icingNote(r.hours).text}${iceOut()}</p>
       <p class="small muted">${esc(basis(r))} ${differ(r)} Dalsze stacje są w tabeli, ale nie wchodzą do oceny.${ownNote(hubOf(loc), ' ')}</p>
       ${archive.errs.length ? `<p class="small c1">Nie udało się pobrać: ${esc(archive.errs.join('; '))}</p>` : ''}
       <div class="form"><button class="primary" id="hSave">Zapisz weryfikację pilota</button><button class="ghost" id="hCsv">CSV godzinowe</button></div>
@@ -505,18 +519,18 @@ async function runReport() {
   const errs = [...archive.errs], bad = models.find(m => m instanceof Error); if (bad) errs.push('model: ' + bad.message);
   const rows = hubs.map((h, i) => {
     const th = minimaAt(h), mh = models[i] instanceof Error ? [] : withPastIcing(h, models[i], archive.icing), obs = archiveObs(h, archive, mh, from, to, th, alt), rated = obs.filter(rates);
-    return { loc: h, from, to, alt, r: ratePeriod(mh, obs, from, to, th, alt), obsN: rated.length, obsNogo: rated.filter(o => o.a.level === 2).length };
+    return { loc: h, from, to, alt, rating: ratingName(), r: ratePeriod(mh, obs, from, to, th, alt), obsN: rated.length, obsNogo: rated.filter(o => o.a.level === 2).length };
   });
   if (bad) S.rep = null; // przy następnym wejściu spróbuj ponownie
   const n = k => rows.filter(x => x.r.verdict.key === k).length;
   $('repOut').innerHTML = `
-    <p><b>${dayLabel(from)} ${hh(from)} – ${dayLabel(to)} ${hh(to)}</b>, do ${alt} m${to !== full ? ' (okres jeszcze trwa)' : ''}<br>
+    <p><b>${dayLabel(from)} ${hh(from)} – ${dayLabel(to)} ${hh(to)}</b>, do ${alt} m, model oceny: ${ratingName()}${to !== full ? ' (okres jeszcze trwa)' : ''}<br>
       Odwołanie uzasadnione: <b>${n('yes')}</b> · do wyjaśnienia: <b>${n('ask')}</b> · brak podstaw: <b>${n('no')}</b>${n('none') ? ` · za mało danych: <b>${n('none')}</b>` : ''}</p>
     ${errs.length ? `<p class="small c1">Nie udało się pobrać: ${esc(errs.join('; '))}. Ocena opiera się na pozostałych danych.</p>` : ''}
     ${rows.map((x, i) => { const r = x.r, v = r.verdict; return `<details class="ldet"><summary class="lrow">
       <div><b>${esc(x.loc.name)}</b><br><span class="ver ${v.key}">${MARK[v.key]} ${v.label}</span></div>
       ${hourStrip(r.hours, h => h.oLevel != null, h => h.oLevel != null ? ' (pomiar)' : h.level != null ? ' (model)' : '')}
-      <div class="small"><b>${esc(v.text)}</b>${r.why.length ? `<br>Przeszkadzało: ${esc(whyText(r))}` : ''}<br><span class="${r.measured ? 'muted' : 'c1'}">${esc(basis(r))}</span>${r.differ ? `<br><span class="c1">${differ(r)}</span>` : ''}<br><span class="${icingNote(r.hours).warned ? 'c1' : 'muted'}">${icingNote(r.hours).text}</span>${ownNote(x.loc, '<br>')}</div></summary>
+      <div class="small"><b>${esc(v.text)}</b>${r.why.length ? `<br>Przeszkadzało: ${esc(whyText(r))}` : ''}<br><span class="${r.measured ? 'muted' : 'c1'}">${esc(basis(r))}</span>${r.differ ? `<br><span class="c1">${differ(r)}</span>` : ''}<br><span class="${icingNote(r.hours).warned ? 'c1' : 'muted'}">${icingNote(r.hours).text}${iceOut()}</span>${ownNote(x.loc, '<br>')}</div></summary>
       <div class="scroll"><table class="tbl"><tr><th>Godz.</th><th>Ocena</th><th>Model</th><th>Pomiary</th><th class="l">Przyczyny</th></tr>
       ${r.hours.map(h => `<tr class="${h.level == null ? '' : 'bg' + h.level}"><td>${dayLabel(h.time)} ${hh(h.time)}</td><td>${h.level == null ? '–' : pill(h.level)}</td><td>${LEVEL_NAME[h.mLevel] || '–'}</td><td>${LEVEL_NAME[h.oLevel] || '–'}</td>
         <td class="l small">${hourWhy(h)}</td></tr>`).join('')}</table></div>
@@ -536,7 +550,7 @@ async function saveReport() {
   const h = S.hist; if (!h) return;
   await store.addReport({
     pilot: $('rPilot').value, zgloszenie: $('rClaim').value, uwagi: $('rNote').value,
-    lokalizacja: h.loc.name, lat: h.loc.lat.toFixed(4), lon: h.loc.lon.toFixed(4), od: h.from, do: h.to, wysokosc: h.alt,
+    lokalizacja: h.loc.name, lat: h.loc.lat.toFixed(4), lon: h.loc.lon.toFixed(4), od: h.from, do: h.to, wysokosc: h.alt, model_oceny: h.rating,
     model_lotne: h.r.cnt[0], model_warunkowo: h.r.cnt[1], model_nielotne: h.r.cnt[2],   // nazwy pól z v2.0, od v2.5 liczone łącznie z pomiarami
     pomiary: h.obsN, pomiary_nielotne: h.obsNogo, przyczyny: whyText(h.r), wniosek: conclusion(h.r)
   });
@@ -783,6 +797,7 @@ setInterval(() => { if (document.visibilityState === 'visible') load(); }, 10 * 
 
 // ---------- start ----------
 applyTheme();
+renderRating();
 initMap();
 renderThresholds();
 renderSettings();
