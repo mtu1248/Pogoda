@@ -43,12 +43,20 @@ const GLYPHS = { 0: ['ds.35q.bv3.6bl.6bl.6bl.bv3.35q.ds', '35q.cn3.9hd.6bl.6bl.9
   9: ['o.by6.c03.6ip.6ip.6ip.byf.35q.e0', '1oe.c1r.875.6ip.6ip.9kx.35r.1ku'] };
 const SHAPES = Object.entries(GLYPHS).flatMap(([d, list]) => list.map(s => [d, s.split('.').map(c => parseInt(c, 36))]));
 const bits = n => { let c = 0; for (; n; n &= n - 1) c++; return c; };
-const apart = (a, b) => Math.min(...[-1, 0, 1].map(s => { let d = 0; for (let i = -1; i <= Math.max(a.length, b.length); i++) d += bits((a[i] || 0) ^ (b[i + s] || 0)); return d; }));
-// Cyfra musi być podobna do wzoru i wyraźnie bliższa niż każda inna; inaczej null (nie zgadujemy).
+// Krój drży o piksel zależnie od położenia napisu, więc liczymy tylko piksele dalsze niż o 1 od drugiego znaku.
+const fat = g => i => { const v = (g[i - 1] || 0) | (g[i] || 0) | (g[i + 1] || 0); return v | v << 1 | v >> 1; };
+const apart = (a, b) => { const A = fat(a), B = fat(b); return Math.min(...[-1, 0, 1].map(s => { let d = 0; for (let i = -2; i <= Math.max(a.length, b.length) + 1; i++) d += bits((a[i] || 0) & ~B(i + s)) + bits((b[i + s] || 0) & ~A(i)); return d; })); };
+// Cyfra musi pasować do wzoru i wyraźnie wygrywać z innymi; inaczej null (nie zgadujemy).
 export function digit(g) {
   const best = {}; for (const [d, s] of SHAPES) best[d] = Math.min(best[d] ?? 1e9, apart(g, s));
-  const [[d, a], [, b]] = Object.entries(best).sort((x, y) => x[1] - y[1]);
-  return a <= 14 && b - a >= 6 ? d : null;
+  const order = Object.entries(best).sort((x, y) => x[1] - y[1]), [[d, a]] = order;
+  if (a > 1) return null;
+  const close = order.filter(x => x[1] < a + 2).map(x => x[0]);
+  if (close.length === 1) return d;
+  // 5, 6 i 8 różnią się pojedynczymi kreskami: 5 nie ma dolnej lewej, 6 górnej prawej.
+  if (!close.every(x => '568'.includes(x))) return null;
+  const ink = (cols, rows) => cols.some(c => c & rows);
+  return !ink(g.slice(0, 2), 0b110000000) ? '5' : ink(g.slice(Math.ceil(g.length * .6)), 0b110000) ? '8' : '6';
 }
 export function validTime(im, now = new Date()) {
   if (im.width !== SIZE[0] || im.height !== SIZE[1]) return null;
@@ -69,11 +77,12 @@ export function validTime(im, now = new Date()) {
 }
 
 // Klatki z jednego przebiegu modelu mają wspólny początek. Godzina odczytana inaczej niż w sąsiednich klatkach odpada.
-export function series(frames) {
+// Przebieg z przyszłości albo starszy niż 2 doby to błąd odczytu lub stara mapa.
+export function series(frames, now = Date.now()) {
   const runs = new Map();
   for (const f of frames) if (f.time) { const k = +f.time - f.i * 36e5; runs.set(k, [...(runs.get(k) || []), f]); }
   const by = new Map();
-  for (const [run, list] of [...runs].sort((a, b) => a[0] - b[0])) if (list.length >= 3) for (const f of list) by.set(+f.time, { ...f, run });
+  for (const [run, list] of [...runs].sort((a, b) => a[0] - b[0])) if (list.length >= 3 && run <= now && now - run < 48 * 36e5) for (const f of list) by.set(+f.time, { ...f, run });
   return [...by.values()].sort((a, b) => a.time - b.time);
 }
 

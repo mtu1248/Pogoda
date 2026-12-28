@@ -311,7 +311,7 @@ function renderAviation() {
     : `<b class="c${risk.length ? 1 : 0}">${risk.length ? `Oblodzenie ${icingName(top.icing)}, ryzyko do ${icingRange(top.icing).replace(/^.*–/, '')} ok. ${hh(top.time)}` : 'Bez istotnego ryzyka oblodzenia'}</b> w warstwie do 450 m, prognoza do ${dayLabel(hrs.at(-1).time)} ${hh(hrs.at(-1).time)}.`;
   const at = (day, h) => { const t = new Date(day); t.setUTCHours(h); return hh(warsaw(t)); };
   const list = g ? gametIce(g.message, S.loc.lat, S.loc.lon) : [];
-  const gam = !sector ? '' : !g ? (wait ? '' : `<p>GAMET ${sector}: brak ważnej prognozy.</p>`)
+  const gam = !sector ? '' : !g ? (!d.gamet ? '' : `<p>GAMET ${sector}: brak ważnej prognozy.</p>`)
     : `<p><b>GAMET, sektor ${sector}</b>, ważny ${hh(warsaw(new Date(g.validFrom)))}–${hh(warsaw(new Date(g.validTo)))}. ${list.length ? 'Oblodzenie:' : 'Nie zapowiada oblodzenia dla tego miejsca.'}</p>
       ${list.length ? `<ul class="reasons">${list.map(x => `<li class="${x.base != null && x.base > 450 ? 'muted' : 'c1'}">${x.from != null ? `${at(g.validFrom, x.from)}–${at(g.validFrom, x.to)}: ` : ''}${x.base == null ? 'wysokość niepodana' : x.base ? `od ok. ${Math.round(x.base / 50) * 50} m n.p.m.` : 'od ziemi'} <span class="mono small">${esc(x.text)}</span></li>`).join('')}</ul>` : ''}
       <details><summary class="small">Cała depesza</summary><div class="mono small scroll">${esc(g.message.trim())}</div></details>`;

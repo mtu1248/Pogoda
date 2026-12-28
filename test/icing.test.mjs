@@ -14,6 +14,11 @@ ok('godzina ważności z napisu', () => {
   assert.equal(validTime(stamp('xxx28-xxx-201618xxx'), now), null); assert.equal(validTime(stamp('xxx2x-xxx-202618xxx'), now), null); assert.equal(validTime(image(), now), null);
   assert.equal(digit([1, 1, 1, 1]), null);
 });
+// Krój drży o piksel; 6 i 8 to najtrudniejsza para.
+ok('cyfry w innym kroju', () => {
+  const V = { 5: '2go.c9z.8pf.6c3.6c3.6c1.b4x.341.ow', 0: 'ds.35q.bv3.6bl.6bl.6bl.bv3.35q.ds', 2: 'c9a.1sd.4u9.3b5.9j5.9kh.9j3.2do', 6: 'rk.35q.bwv.6ch.6ch.6ch.b4f.32n.lc', 8: '2yo.cn3.9kv.6dd.6dd.6dd.9kv.cn3.2yo', 9: '1oe.c1r.875.6ip.6ip.9kx.35r.1ku' };
+  for (const [d, s] of Object.entries(V)) { const g = s.split('.').map(c => parseInt(c, 36)); assert.equal(digit(g), d); }
+});
 ok('kolor -> ryzyko, znacznik nie zasłania, poza mapą brak', () => {
   const { lat, lon } = DEFAULT_HUBS[1], [x, y] = toPixel(lat, lon).map(Math.round), im = image();
   assert.equal(riskAt(im, lat, lon), 0); dot(im, x + 2, y, [220, 210, 50]); assert.equal(riskAt(im, lat, lon), 5); assert.equal(icingRange(5), '40–50%');
@@ -22,7 +27,8 @@ ok('kolor -> ryzyko, znacznik nie zasłania, poza mapą brak', () => {
 });
 ok('klatki z różnych przebiegów i błędna godzina', () => {
   const t = h => new Date(Date.UTC(2026, 11, 28, h)), f = (i, h) => ({ i, time: t(h) });
-  const s = series([f(0, 12), f(1, 13), f(2, 14), f(3, 20), { i: 4, time: null }, f(5, 11), f(6, 12), f(7, 13)]);
+  const s = series([f(0, 12), f(1, 13), f(2, 14), f(3, 20), { i: 4, time: null }, f(5, 11), f(6, 12), f(7, 13)], +now);
+  assert.deepEqual(series([f(0, 20), f(1, 21), f(2, 22)], +now), [], 'przebieg z przyszłości');
   assert.deepEqual(s.map(x => [x.time.getUTCHours(), x.i]), [[11, 5], [12, 0], [13, 1], [14, 2]]);
 });
 ok('w ocenie najwyżej WARUNKOWO', () => {
