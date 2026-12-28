@@ -205,6 +205,7 @@ function spreadTile(cur, fresh, th) {
       <span>temperatura <b>${f1(w.temp)}°</b> · punkt rosy <b>${f1(w.dew)}°</b> (${esc(w.n)})</span>
       ${rest.length ? `<span class="small">${rest.map(x => `${esc(x.n)}: ${f1(x.s.spread)}°`).join(' · ')}</span>` : ''}</div></div>`;
 }
+const humTxt = o => (o.humCalc && o.hum != null ? '~' : '') + f0(o.hum); // ~ = wyliczona z T i Td
 const spreadCell = (t, d, th) => { const s = spreadState(t, d, th); return s ? `<td class="${s.alarm ? 'alarm' : 'sc' + s.level}">${f1(s.spread)}</td>` : '<td>–</td>'; };
 
 function renderNow() {
@@ -223,6 +224,7 @@ function renderNow() {
 
   const obsReasons = obsA.filter(x => x.a.level > 0).flatMap(x => x.a.reasons.filter(r => r.level > 0).map(r => `${x.o.station}: ${r.text}`));
   const sun = S.daily ? `wschód ${hh(S.daily.sunrise[1] || S.daily.sunrise[0])}, zachód ${hh(S.daily.sunset[1] || S.daily.sunset[0])}` : '';
+  const mt = fresh.find(o => o.source === 'METAR'), fromMetar = t => mt && t ? `<br>METAR ${esc(mt.station)}: ${t}` : ''; // najbliższy świeży METAR
   $('nowCard').innerHTML = `
     <div class="big lv${level}">${LEVEL_NAME[level]}</div>
     <span class="muted small">&nbsp; ${hh(cur.time)}, do ${alt} m · ${esc(WMO_PL[cur.code] || '')}</span>
@@ -233,9 +235,9 @@ function renderNow() {
     <div class="kv">
       <div><b>${f1(a.wind)}</b><span>wiatr maks. 0–${alt} m [m/s]</span></div>
       <div><b>${f1(a.gust)}</b><span>porywy [m/s]</span></div>
-      <div><b>${f0(cur.hum)}%</b><span>wilgotność</span></div>
+      <div><b>${f0(cur.hum)}%</b><span>wilgotność${fromMetar(mt?.hum != null && humTxt(mt) + '%')}</span></div>
       <div><b>${f1(cur.precip)}</b><span>opad mm/h (${f0(cur.precipProb)}%)</span></div>
-      <div><b>${cur.vis != null ? fmtVis(cur.vis) : '–'}</b><span>widzialność</span></div>
+      <div><b>${cur.vis != null ? fmtVis(cur.vis) : '–'}</b><span>widzialność${fromMetar(mt?.vis != null && fmtVis(mt.vis))}</span></div>
       <div><b>${f0(cur.cloudLow)}%</b><span>chmury niskie</span></div>
     </div>
     <p class="muted small">${sun}${ownNote(hubOf(S.loc), '<br>')}</p>`;
@@ -262,20 +264,22 @@ function renderNow() {
   const rows = S.obs.map(o => {
     const x = assess(obsWithProfile(o, cur), th, alt);
     return `<tr><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}${o.name && o.name !== o.station ? ' ' + esc(o.name) : ''}</td><td>${f0(o.dist)} km</td>
-      <td>${o.time ? ago(o.time) : '–'}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew, th)}<td>${f0(o.hum)}</td>
+      <td>${o.time ? ago(o.time) : '–'}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew, th)}<td>${humTxt(o)}</td>
       <td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.precip10min != null ? f1(o.precip10min) + ' mm' : '–'}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td>
       <td class="l">${esc((o.wx || []).join(' '))}</td><td>${obsPill(o, x.level)}</td></tr>`;
   }).join('');
   $('obs').innerHTML = rows ? `<div class="scroll"><table class="tbl"><tr><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>Czas</th><th>T °C</th><th>Td °C</th><th>T–Td</th><th>RH %</th><th>Wiatr</th><th>Poryw</th><th>Opad 10 min</th><th>Widz.</th><th>Zjawiska</th><th>Ocena</th></tr>${rows}</table></div>` : '<p class="muted">Brak pomiarów.</p>';
   const metarRaw = S.obs.filter(o => o.raw).map(o => esc(o.raw)).join('<br>');
+  const silent = nearest(AIRPORTS, S.loc.lat, S.loc.lon, 8).filter(p => p.dist <= NEAR_KM && !S.latest?.metar?.some(m => m.icaoId === p.icao));
   const pkNear = haversine(S.loc.lat, S.loc.lon, EPPT.lat, EPPT.lon) <= EPPT.maxKm;
   const pkMissing = pkNear && S.latest && !S.obs.some(o => o.station === EPPT.icao);
   $('obsNote').innerHTML = (metarRaw ? `<div class="mono">${metarRaw}</div>` : '') +
     (pkMissing ? `<p class="c1">Stacja lotniska Piotrków: brak pomiarów${S.latest.piotrkow?.error ? ' (' + esc(S.latest.piotrkow.error) + ')' : ''}.</p>` : '') +
-    `<p>Wiatr w m/s. Ocena pomiaru: wiatr przy ziemi przeskalowany kształtem profilu z modelu. ${IMGW_ATTRIBUTION}.` +
+    (silent.length && S.latest?.metar?.length ? `<p>Bez własnej depeszy METAR: ${silent.map(p => `${p.icao} ${esc(p.name)}`).join(', ')}. Niektóre serwisy podstawiają tam depeszę sąsiedniego lotniska.</p>` : '') +
+    `<p>Wiatr w m/s. Wilgotność ze znakiem ~ jest wyliczona z temperatury i punktu rosy, które METAR podaje w pełnych stopniach (dokładność kilku punktów). Ocena pomiaru: wiatr przy ziemi przeskalowany kształtem profilu z modelu. ${IMGW_ATTRIBUTION}.` +
     ` METAR/TAF: MET Norway.${S.collected ? ` Stacja Piotrków odczytana ${ago(S.collected.t)}.` : ''}</p>` +
     (S.errs.length ? `<p class="c1">Nie udało się: ${esc(S.errs.join('; '))}</p>` : '');
-  $('taf').innerHTML = src.nearestTafs(S.latest, S.loc.lat, S.loc.lon, 2).map(t => esc(t.raw)).join('\n\n') || '<span class="muted">brak</span>';
+  $('taf').innerHTML = src.nearestTafs(S.latest, S.loc.lat, S.loc.lon, 2).map(t => `<b>${esc(t.name)}, ${f0(t.dist)} km</b><br>${esc(t.raw)}`).join('<br><br>') || '<span class="muted">brak</span>';
 }
 
 function renderForecast() {
@@ -358,8 +362,8 @@ async function runHistory() {
     </div>
     ${model.length ? `<div class="card scroll"><h3>Model godzinowo</h3><table class="tbl"><tr><th>Godz.</th><th>Ocena</th><th>Wiatr 0–${alt} m</th><th>Poryw</th><th>T</th><th>Td</th><th>T–Td</th><th>RH</th><th>Opad</th><th>Widz.</th><th>Przyczyny</th></tr>
       ${model.map(h => `<tr class="bg${h.a.level}"><td>${dayLabel(h.time)} ${hh(h.time)}</td><td>${pill(h.a.level)}</td><td>${f1(h.a.wind)}</td><td>${f1(h.a.gust)}</td><td>${f1(h.temp)}</td><td>${f1(h.dew)}</td>${spreadCell(h.temp, h.dew, th)}<td>${f0(h.hum)}</td><td>${f1(h.precip)}</td><td>${h.vis != null ? fmtVis(h.vis) : '–'}</td><td class="l">${esc(h.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}</td></tr>`).join('')}</table></div>` : ''}
-    ${obs.length ? `<div class="card scroll"><h3>Pomiary z archiwum</h3><table class="tbl"><tr><th>Czas</th><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>T</th><th>Td</th><th>T–Td</th><th>Wiatr</th><th>Poryw</th><th>Opad 10 min</th><th>Widz.</th><th>Ocena</th><th>Przyczyny / METAR</th></tr>
-      ${obs.map(o => `<tr class="bg${o.a.level}"><td>${o.lt.replace('T', ' ')}</td><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}</td><td>${f0(o.dist)}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew, th)}<td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.precip10min != null ? f1(o.precip10min) : '–'}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td><td>${obsPill(o, o.a.level)}</td><td class="l small">${esc(o.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}${o.raw ? '<br><span class="mono">' + esc(o.raw) + '</span>' : ''}</td></tr>`).join('')}</table></div>` : ''}`;
+    ${obs.length ? `<div class="card scroll"><h3>Pomiary z archiwum</h3><table class="tbl"><tr><th>Czas</th><th>Źródło</th><th>Stacja</th><th>Odl.</th><th>T</th><th>Td</th><th>T–Td</th><th>RH %</th><th>Wiatr</th><th>Poryw</th><th>Opad 10 min</th><th>Widz.</th><th>Ocena</th><th>Przyczyny / METAR</th></tr>
+      ${obs.map(o => `<tr class="bg${o.a.level}"><td>${o.lt.replace('T', ' ')}</td><td class="l">${esc(o.source)}</td><td class="l">${esc(o.station)}</td><td>${f0(o.dist)}</td><td>${f1(o.temp)}</td><td>${f1(o.dew)}</td>${spreadCell(o.temp, o.dew, th)}<td>${humTxt(o)}</td><td>${f1(o.wind10)}</td><td>${f1(o.gust10)}</td><td>${o.precip10min != null ? f1(o.precip10min) : '–'}</td><td>${o.vis != null ? fmtVis(o.vis) : '–'}</td><td>${obsPill(o, o.a.level)}</td><td class="l small">${esc(o.a.reasons.filter(r => r.level > 0).map(r => r.text).join('; '))}${o.raw ? '<br><span class="mono">' + esc(o.raw) + '</span>' : ''}</td></tr>`).join('')}</table></div>` : ''}`;
   $('hSave').onclick = () => $('repDlg').showModal();
   $('hCsv').onclick = () => model.length && store.download(`historia_${from.slice(0, 10)}.csv`, store.toCSV(model.map(h => ({
     czas: h.time, ocena: LEVEL_NAME[h.a.level], wiatr_warstwa: f1(h.a.wind), poryw: f1(h.a.gust), wiatr10: h.wind10, wiatr80: h.wind80, wiatr120: h.wind120,

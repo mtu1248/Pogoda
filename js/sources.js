@@ -1,7 +1,7 @@
 // Pobieranie danych ze źródeł. Każda funkcja zwraca dane albo rzuca błąd – UI pokazuje, co się nie udało.
 import { OM_HOURLY, AIRPORTS, EPPT } from './config.js';
 import { nearest, haversine } from './assess.js';
-import { metarItem, newestMetars } from './metar.js';
+import { metarItem, newestMetars, tafValid } from './metar.js';
 
 const TZ = 'Europe/Warsaw';
 const KT = 0.514444;
@@ -114,36 +114,62 @@ export function pickMeteo(list, lat, lon, n = 2, now = Date.now()) {
 }
 
 // ---------- METAR ----------
+// Dolna granica natężenia [mm/h] wg klas WMO. „Słaby” znaczy tylko, że pada (do 2,5 mm/h), więc 0,1 jak jeden impuls deszczomierza.
+const RATE = { DZ: { '-': 0.1, '': 0.1, '+': 0.5 }, RA: { '-': 0.1, '': 2.5, '+': 10 } };
+const FORCE = { '-': 'słaby ', '': '', '+': 'silny ' }, FORCE_F = { '-': 'słaba ', '': '', '+': 'silna ' };
+function rainOf(w) {
+  const f = /^[-+]/.exec(w)?.[0] || '';
+  if (/^VC|^RE/.test(w)) return null;
+  if (/GR|GS/.test(w)) return { rate: 2.5, text: `grad (${w})` };
+  if (/RA/.test(w)) return { rate: RATE.RA[f], text: `${FORCE[f]}${/SH/.test(w) ? 'przelotny ' : ''}deszcz (${w})` };
+  if (/DZ/.test(w)) return { rate: RATE.DZ[f], text: `${FORCE_F[f]}mżawka (${w})` };
+  return /UP/.test(w) ? { rate: 0.1, text: `opad nierozpoznany (${w})` } : null;
+}
+
+// Stan bieżący z depeszy. Prognoza TREND (TEMPO/BECMG) i uwagi RMK nie są pomiarem, więc odpadają.
 export function parseMetarRaw(raw) {
-  const o = { code: null, vis: null, wx: [] };
+  const o = { code: null, vis: null, wx: [], rain: null, near: null, ceiling: null };
   if (!raw) return o;
-  if (/\bCAVOK\b/.test(raw)) o.vis = 10000;
-  const mv = raw.match(/\s(\d{4})(?:NDV)?\s/);
+  const now = raw.split(/\s(?:TEMPO|BECMG|NOSIG|RMK)\b/)[0] + ' ';
+  if (/\bCAVOK\b/.test(now)) o.vis = 10000;
+  const mv = now.match(/\s(\d{4})(?:NDV)?\s/);
   if (o.vis == null && mv) o.vis = Number(mv[1]) === 9999 ? 10000 : Number(mv[1]);
-  const wx = raw.match(/\s([-+]|VC)?(MI|BC|PR|DR|BL|SH|TS|FZ)?(DZ|RA|SN|SG|PL|GR|GS|UP|BR|FG|FU|HZ)+\b/g) || [];
-  o.wx = wx.map(s => s.trim());
-  const has = re => o.wx.some(w => re.test(w));
+  o.wx = (now.match(/\s([-+]|VC)?(?:TS|(MI|BC|PR|DR|BL|SH|TS|FZ)?(DZ|RA|SN|SG|PL|GR|GS|UP|BR|FG|FU|HZ)+|SH)(?=\s)/g) || []).map(s => s.trim());
+  const here = o.wx.filter(w => !w.startsWith('VC')), has = re => here.some(w => re.test(w));
   if (has(/TS/)) o.code = 95;
   else if (has(/FZ(RA|DZ)/)) o.code = 66;
   else if (has(/SN|SG|PL/)) o.code = 73;
-  else if (has(/FG/) && !has(/^VC/)) o.code = 45;
+  else if (has(/^(FZ)?FG/)) o.code = 45;
   else if (has(/\+.*RA/)) o.code = 65;
   else if (has(/RA/)) o.code = 61;
   else if (has(/DZ/)) o.code = 53;
-  const cb = raw.match(/\b(BKN|OVC|VV)(\d{3})/);
+  o.rain = here.map(rainOf).filter(Boolean).sort((a, b) => b.rate - a.rate)[0] || null;
+  // Zjawiska, które nie obejmują całego lotniska: tylko ostrzeżenie.
+  const part = o.wx.find(w => /^(MI|BC|PR|VC)FG/.test(w)), ts = o.wx.find(w => /^VCTS/.test(w));
+  o.near = ts ? { param: 'burza', text: `burza w pobliżu (${ts})` }
+    : part ? { param: 'mgła', text: `${{ MI: 'mgła przyziemna', BC: 'płaty mgły', PR: 'mgła na części lotniska', VC: 'mgła w pobliżu' }[part.slice(0, 2)]} (${part})` } : null;
+  const cb = now.match(/\b(BKN|OVC|VV)(\d{3})/);
   o.ceiling = cb ? Number(cb[2]) * 30.48 : null;
   return o;
 }
+
+// Depesza nie podaje wilgotności: wynika z temperatury i punktu rosy. Obie są w pełnych stopniach, stąd kilka punktów niepewności.
+export function relHum(t, td) {
+  if (t == null || td == null) return null;
+  const a = 17.62, b = 243.12;
+  return Math.min(100, 100 * Math.exp(a * td / (b + td) - a * t / (b + t)));
+}
+const calcHum = (t, td) => ({ hum: relHum(t, td), humCalc: true });
 
 export function metarToObs(m) {
   const p = parseMetarRaw(m.rawOb);
   return {
     source: 'METAR', station: m.icaoId, name: m.name,
     time: m.obsTime ? new Date(m.obsTime * 1000).toISOString() : m.reportTime,
-    temp: num(m.temp), dew: num(m.dewp),
+    temp: num(m.temp), dew: num(m.dewp), ...calcHum(num(m.temp), num(m.dewp)),
     wind10: m.wspd != null ? m.wspd * KT : null, gust10: m.wgst != null ? m.wgst * KT : null,
     dir10: typeof m.wdir === 'number' ? m.wdir : null,
-    vis: p.vis, code: p.code, ceiling: p.ceiling, wx: p.wx, raw: m.rawOb
+    vis: p.vis, code: p.code, ceiling: p.ceiling, wx: p.wx, rain: p.rain, near: p.near, raw: m.rawOb
   };
 }
 
@@ -214,9 +240,9 @@ export function piotrkowToObs(p) {
   const m = parseMetarRaw(p.raw);
   return {
     source: 'Lotnisko', station: EPPT.icao, name: 'Piotrków', lat: EPPT.lat, lon: EPPT.lon,
-    time: stale ? p.metarT : p.t, temp: p.temp, dew: p.dew,
+    time: stale ? p.metarT : p.t, temp: p.temp, dew: p.dew, ...calcHum(p.temp, p.dew),
     wind10: w.kt != null ? w.kt * KT : null, dir10: w.dir ?? null, gust10: gust != null ? gust * KT : null,
-    pressure: p.qnh, vis: m.vis, code: m.code, ceiling: m.ceiling, wx: m.wx, raw: p.raw
+    pressure: p.qnh, vis: m.vis, code: m.code, ceiling: m.ceiling, wx: m.wx, rain: m.rain, near: m.near, raw: p.raw
   };
 }
 
@@ -232,8 +258,8 @@ export function nearestMetars(latest, lat, lon, n = 3) {
   return near.filter(a => by.has(a.icao)).slice(0, n).map(a => ({ ...metarToObs(by.get(a.icao)), dist: a.dist, name: a.name }));
 }
 
-export function nearestTafs(latest, lat, lon, n = 2) {
+export function nearestTafs(latest, lat, lon, n = 2, now = new Date()) {
   const near = nearest(AIRPORTS, lat, lon, 8);
-  const by = new Map((latest?.taf || []).map(t => [t.icaoId, t]));
+  const by = new Map((latest?.taf || []).filter(t => tafValid(t.rawTAF, now)).map(t => [t.icaoId, t]));
   return near.filter(a => by.has(a.icao)).slice(0, n).map(a => ({ icao: a.icao, name: a.name, dist: a.dist, raw: by.get(a.icao).rawTAF }));
 }

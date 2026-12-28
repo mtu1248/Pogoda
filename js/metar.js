@@ -23,6 +23,14 @@ export function metarItem(line, now = new Date(), time = null) {
   };
 }
 
+// Czy TAF obowiązuje: nie odwołany (CNL) i przed końcem ważności ("2806/2906", godzina końca bywa 24).
+export function tafValid(raw, now = new Date()) {
+  const m = /\s\d{4}\/(\d{2})(\d{2})\b/.exec(raw || '');
+  if (!m || /\b(CNL|NIL)\b/.test(raw)) return false;
+  const end = [-1, 0, 1].map(k => Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + k, +m[1], +m[2])).sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0];
+  return end > +now;
+}
+
 // Najnowsza depesza każdego lotniska z kilku źródeł.
 export function newestMetars(...lists) {
   const by = new Map();
