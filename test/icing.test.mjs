@@ -34,6 +34,7 @@ ok('klatki z różnych przebiegów i błędna godzina', () => {
 ok('w ocenie najwyżej WARUNKOWO', () => {
   const w = { temp: 2, dew: -4, hum: 60, precip: 0, vis: 20000, wind10: 2, wind80: 3, wind120: 3, gust10: 3, code: 1 };
   assert.equal(assess({ ...w, icing: ICING_WARN - 1 }, TH, 60).level, 0); assert.equal(assess({ ...w, icing: null }, TH, 60).level, 0);
+  assert.equal(assess({ ...w, icing: 11 }, { ...TH, icingOn: false }, 60).level, 0, 'model poprzedni');
   const a = assess({ ...w, icing: 11 }, TH, 60); assert.equal(a.level, 1); assert.equal(a.reasons[0].param, 'oblodzenie');
 });
 // Prawdziwe depesze z 2026-12-28 15:00 UTC (skrócone).

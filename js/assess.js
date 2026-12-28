@@ -136,7 +136,8 @@ export function assess(w, th, alt = 120) {
   if (sp?.level) add(humOff && sp.level === 1 ? 0 : sp.level, sp.level === 2 ? 'oblodzenie' : 'kondensacja', `T–Td ${sp.spread.toFixed(1)}°C ${sp.cold ? `przy ${w.temp.toFixed(1)}°C – ` : '– '}${sp.label}`);
 
   // Mapa oblodzenia IMGW dla 0–450 m: warstwa jest dużo grubsza niż lot, więc tylko ostrzega.
-  if (w.icing >= ICING_WARN) add(1, 'oblodzenie', `oblodzenie ${icingName(w.icing)} w warstwie do 450 m, ryzyko ${icingRange(w.icing)} (IMGW)`);
+  // icingOn = false: poprzedni model oceny, bez prognozy IMGW.
+  if (th.icingOn !== false && w.icing >= ICING_WARN) add(1, 'oblodzenie', `oblodzenie ${icingName(w.icing)} w warstwie do 450 m, ryzyko ${icingRange(w.icing)} (IMGW)`);
 
   // Wilgotność
   const icy = w.temp != null && Math.round(w.temp * 10) / 10 <= th.icingTemp;
